@@ -126,8 +126,9 @@ citer AutoMICE, MONAI et Swin UNETR lors de l'utilisation scientifique des résu
    y compris le suffixe CUDA éventuel, et utilise les dépendances existantes si
    elles satisfont `requirements.txt`. Aucun paquet audio/vision ni toolkit CUDA
    n'est ajouté. Un conflit de versions provoque une erreur au lieu d'un remplacement
-   de PyTorch. La plage prise en charge est `torch>=2.8,<2.12`, incluant le build
-   2.11 du runtime [Colab 2026.10](https://research.google.com/colaboratory/runtime-version-faq.html).
+   de PyTorch. La plage demandée est `torch>=2.8,<2.16`, incluant le build
+   `2.14.1+cu130` du runtime Colab utilisé ici. La borne supérieure exclut PyTorch
+   2.16, dont l'import avec cette version de MONAI a échoué lors des tests locaux.
    Si Colab demande un redémarrage après modification d'une bibliothèque déjà
    importée, redémarrer la session puis reprendre à la cellule suivante.
 4. Monter Google Drive. Le dossier d'entrée est
@@ -189,8 +190,8 @@ conservation des métadonnées spatiales et les entrées invalides. Un modèle s
 de test vérifie l'assemblage des fenêtres et l'écriture du rapport, sans prétendre
 valider la qualité anatomique du réseau préentraîné.
 
-Vérifications de la migration, sur CPU avec Python 3.13.13, PyTorch 2.11.0,
-MONAI 1.5.1 et NumPy 2.1.3 :
+Vérifications de la migration, sur CPU avec Python 3.13.13, PyTorch 2.11.0 puis
+2.14.1, MONAI 1.5.1 et NumPy 2.1.3 :
 
 - 11 tests réussis, en activant le contrôle optionnel du checkpoint local.
   Le test du regroupement des voxels protège le comportement historique d'AutoMICE.
@@ -198,7 +199,8 @@ MONAI 1.5.1 et NumPy 2.1.3 :
   `best_acc≈0,893793` (métrique stockée, sans indication NACT/CECT).
   Une passe CPU sur une fenêtre de contrôle 64³ retourne huit canaux finis.
 - Comparaison avec l'ancienne pile MONAI 1.3.2 / PyTorch 2.5.1 sur une entrée
-  de contrôle 64³ : écart maximal des logits `3,82 × 10⁻⁵`, aucun label différent.
+  de contrôle 64³ : écart maximal des logits `3,82 × 10⁻⁵` avec PyTorch 2.11
+  et `5,34 × 10⁻⁵` avec PyTorch 2.14.1, aucun label différent dans les deux cas.
 - Égalité exacte du preprocessing et des affines avec la référence officielle MONAI 1.2
   sur le volume synthétique anisotrope à axes permutés/inversés.
 - Schéma du notebook et syntaxe de toutes ses cellules Python validés ; dépendances
