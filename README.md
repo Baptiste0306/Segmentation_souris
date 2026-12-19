@@ -40,7 +40,7 @@ manuel ni crop ajouté.
 | Réglage | Release officielle et projet |
 | --- | --- |
 | Architecture | Swin UNETR, 1 canal d'entrée, 8 classes, `feature_size=36` |
-| Construction du réseau | `img_size=96`, comme la factory officielle ; ce paramètre ne redimensionne pas le CT |
+| Construction du réseau | Sans `img_size`, `patch_size=2`, `downsample=automice_legacy`, `use_v2=false` |
 | Prétraitement | NibabelReader → ajout canal → Spacingd bilinéaire 0,2 mm → clipping/normalisation → tenseur |
 | Intensités | [-1000, 5000] HU → [0, 1], après application du slope/intercept NIfTI |
 | Orientation | Conservée ; aucune transformation `Orientationd` |
@@ -54,15 +54,29 @@ petits modules officiels au commit indiqué, avec attribution et copie de leur
 [licence Apache-2.0](LICENSE-AutoMICE). Aucun réseau personnalisé n'est réimplémenté :
 le constructeur reste `monai.networks.nets.SwinUNETR`.
 
-La release impose MONAI 1.2.0, dont l'import échoue sous Python 3.12
-(`FileFinder.find_module` supprimé). Ce projet utilise **MONAI 1.3.2** et remplace
-uniquement `AddChanneld` par `EnsureChannelFirstd(channel_dim="no_channel")` dans
-la séquence de preprocessing, ce qui ajoute le même axe de canal sans modifier la
-géométrie ou les intensités. La factory conserve les mêmes arguments et les poids
-doivent passer `load_state_dict(strict=True)`. Aucun monkey patch n'est appliqué au runtime.
-Le chargement des poids est effectué sur CPU, avant transfert sur GPU.
-Le scalaire NumPy `best_acc` exige une liste ciblée de types autorisés avec
-`torch.load(weights_only=True)` ; aucun chargement pickle non restreint n'est utilisé.
+La release impose MONAI 1.2.0, incompatible avec Python récent. Ce projet utilise
+**MONAI 1.5.1 et NumPy 2**, pour le runtime Colab **Python 3.13**.
+Les adaptations préservent l'architecture et la séquence de preprocessing :
+
+- `AddChanneld` devient `EnsureChannelFirstd(channel_dim="no_channel")`, ajoutant
+  le même axe de canal.
+- `img_size`, supprimé du constructeur MONAI, n'est plus transmis. Ce paramètre
+  n'effectuait aucun redimensionnement. Le patch embedding de taille 2 et le
+  downsampling historique sont explicites, avec `use_v2=false`.
+- `AutoMICEPatchMerging`, dans `src/model.py`, conserve exactement le regroupement
+  3D de MONAI 1.2, y compris ses doublons historiques. Les versions récentes ont
+  corrigé ce regroupement : utiliser directement leur `merging` change les prédictions
+  avec les mêmes poids, malgré un chargement strict réussi. L'adaptateur reprend
+  uniquement cette opération ; ses couches restent celles de MONAI et sont passées
+  au constructeur par son argument natif `downsample`. Le mode YAML est nommé
+  `automice_legacy` pour le distinguer du `merging` actuel.
+- Les poids doivent passer `load_state_dict(strict=True)` sans modification des clés.
+- Le scalaire NumPy `best_acc` est chargé avec `weights_only=True` et une liste
+  ciblée de types autorisés. Un alias local reconnaît l'ancien chemin
+  `numpy.core.multiarray.scalar`, renommé `numpy._core.multiarray.scalar` dans NumPy 2.
+
+Aucun monkey patch n'est appliqué au runtime. Le chargement est effectué sur CPU,
+avant transfert sur GPU. Voir le [constructeur et le regroupement MONAI 1.5.1](https://github.com/Project-MONAI/MONAI/blob/1.5.1/monai/networks/nets/swin_unetr.py).
 
 La reprojection du CLI officiel utilise un zoom fondé sur les dimensions seules.
 Ici, elle utilise les **affines physiques** source/cible, au plus proche voisin,
@@ -94,7 +108,7 @@ src/data.py                # liste récursive des NIfTI du Drive monté
 src/visualization.py       # superposition interactive dans les trois plans et légende
 notebooks/inference.ipynb  # orchestration Colab
 tests/                     # tests synthétiques du preprocessing et de l'inférence
-requirements.txt           # dépendances compatibles Python 3.10–3.12
+requirements.txt           # dépendances pour Colab Python 3.13
 ```
 
 Les données, résultats, caches et poids sont exclus de Git. Aucun scanner ni checkpoint
@@ -106,11 +120,16 @@ citer AutoMICE, MONAI et Swin UNETR lors de l'utilisation scientifique des résu
 1. Publier ces fichiers dans votre dépôt GitHub pour rendre le clone disponible.
 2. Ouvrir [notebooks/inference.ipynb](notebooks/inference.ipynb) dans Colab,
    puis sélectionner **Exécution → Modifier le type d'exécution → GPU T4**.
-   Utiliser un runtime Python 3.10–3.12. La pile MONAI 1.3.2 / NumPy 1.26
-   n'est pas prévue ici pour Python 3.13.
-3. Exécuter la cellule d'installation, puis **redémarrer la session** et reprendre
-   à la cellule suivante. Les extensions torchvision/torchaudio présentes dans Colab
-   sont alignées sur la version PyTorch installée.
+   Le runtime Python 3.13 actuel est pris en charge.
+3. Exécuter la cellule d'installation. Elle conserve exactement la version de
+   PyTorch préinstallée en générant une contrainte `torch==<version présente>`,
+   y compris le suffixe CUDA éventuel, et utilise les dépendances existantes si
+   elles satisfont `requirements.txt`. Aucun paquet audio/vision ni toolkit CUDA
+   n'est ajouté. Un conflit de versions provoque une erreur au lieu d'un remplacement
+   de PyTorch. La plage prise en charge est `torch>=2.8,<2.12`, incluant le build
+   2.11 du runtime [Colab 2026.10](https://research.google.com/colaboratory/runtime-version-faq.html).
+   Si Colab demande un redémarrage après modification d'une bibliothèque déjà
+   importée, redémarrer la session puis reprendre à la cellule suivante.
 4. Monter Google Drive. Le dossier d'entrée est
    **`/content/drive/MyDrive/Data/nifti`**, configurable dans `configs/default.yaml`.
    Les NIfTI sont recherchés récursivement dans ce dossier et ses sous-dossiers.
@@ -139,7 +158,7 @@ rééchantillonnage orthogonal supplémentaire.
 
 ## Vérification locale
 
-Depuis la racine du dépôt, avec Python 3.10–3.12 :
+Depuis la racine du dépôt, avec Python 3.13 :
 
 ```bash
 python -m venv .venv
@@ -170,20 +189,35 @@ conservation des métadonnées spatiales et les entrées invalides. Un modèle s
 de test vérifie l'assemblage des fenêtres et l'écriture du rapport, sans prétendre
 valider la qualité anatomique du réseau préentraîné.
 
-Vérifications effectuées dans cet environnement (CPU, Python 3.12) :
+Vérifications de la migration, sur CPU avec Python 3.13.13, PyTorch 2.11.0,
+MONAI 1.5.1 et NumPy 2.1.3 :
 
-- 9 tests réussis ; schéma du notebook et syntaxe de toutes ses cellules Python validés.
-- Égalité exacte des tenseurs et des affines entre le preprocessing officiel MONAI 1.2
-  et l'adaptation MONAI 1.3.2 sur un volume synthétique anisotrope à axes permutés/inversés.
-  La référence 1.2 a été exécutée dans un processus de contrôle isolé avec son ancien
-  mécanisme d'import rétabli ; ce correctif n'est pas utilisé par le projet.
+- 11 tests réussis, en activant le contrôle optionnel du checkpoint local.
+  Le test du regroupement des voxels protège le comportement historique d'AutoMICE.
 - Checkpoint officiel chargé strictement : 35 072 774 paramètres, `epoch=899`,
   `best_acc≈0,893793` (métrique stockée, sans indication NACT/CECT).
   Une passe CPU sur une fenêtre de contrôle 64³ retourne huit canaux finis.
-- Scanner local : 300 × 300 × 729, orientation RAS, espacement 0,153896 mm ;
-  sortie prétraitée 231 × 231 × 561 à 0,2 mm, intensités dans [0, 1].
-  Intensités originales : min −1749, max 12873 ; percentiles 1/50/99 : −1064/−996/877 HU.
-- Affichage des trois plans, curseurs et légende vérifié sur un volume synthétique.
+- Comparaison avec l'ancienne pile MONAI 1.3.2 / PyTorch 2.5.1 sur une entrée
+  de contrôle 64³ : écart maximal des logits `3,82 × 10⁻⁵`, aucun label différent.
+- Égalité exacte du preprocessing et des affines avec la référence officielle MONAI 1.2
+  sur le volume synthétique anisotrope à axes permutés/inversés.
+- Schéma du notebook et syntaxe de toutes ses cellules Python validés ; dépendances
+  de l'environnement contrôlées avec `uv pip check`.
+
+Le test des poids reste optionnel pour que les tests ordinaires ne téléchargent
+aucun checkpoint. Pour l'activer avec un fichier officiel présent localement :
+
+```powershell
+$env:AUTOMICE_CHECKPOINT = ".cache/model.pt"
+python -m pytest -q
+```
+
+Sous Linux : `AUTOMICE_CHECKPOINT=/chemin/model.pt python -m pytest -q`.
+
+Le scanner local a également été prétraité lors de la validation initiale :
+300 × 300 × 729, orientation RAS, espacement 0,153896 mm ; sortie
+231 × 231 × 561 à 0,2 mm, intensités dans [0, 1]. Intensités originales :
+min −1749, max 12873 ; percentiles 1/50/99 : −1064/−996/877 HU.
 
 L'inférence complète sur le scanner réel et les mesures de performance T4 restent
 à exécuter dans Colab : aucun GPU CUDA n'est disponible dans cet environnement.

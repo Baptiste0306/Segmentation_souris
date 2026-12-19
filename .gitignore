@@ -223,6 +223,7 @@ __marimo__/
 .streamlit/secrets.toml
 
 # Volumes, checkpoints et résultats AutoMICE (jamais versionnés)
+.venv*/
 *.nii
 *.nii.gz
 *.pt

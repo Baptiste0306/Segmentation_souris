@@ -2,7 +2,7 @@
 
 Source : commit 548902fe225d4c7cba3062300f6b8a18a6b69266.
 Seul changement de transformation : AddChanneld -> EnsureChannelFirstd,
-avec channel_dim='no_channel', pour la compatibilité MONAI 1.3.2 / Python 3.12.
+avec channel_dim='no_channel', pour la compatibilité MONAI récent / Python 3.13.
 """
 from dataclasses import dataclass
 from pathlib import Path

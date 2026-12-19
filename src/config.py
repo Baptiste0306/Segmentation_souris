@@ -33,7 +33,9 @@ class ModelConfig(Settings):
     in_channels: int = Field(gt=0)
     out_channels: int = Field(gt=1)
     feature_size: int = Field(gt=0)
-    img_size: int = Field(gt=0)
+    patch_size: Literal[2]
+    downsample: Literal["automice_legacy"]
+    use_v2: Literal[False]
     use_checkpoint: bool
     drop_rate: float = Field(ge=0, le=1)
     attn_drop_rate: float = Field(ge=0, le=1)
