@@ -15,18 +15,18 @@ COLORS = ["#000000", "#e377c2", "#17becf", "#d62728", "#ff7f0e", "#bcbd22", "#2c
 
 
 def view_segmentation(scan_path: str | Path, mask_path: str | Path,
-                      config: VisualizationConfig) -> widgets.Widget:
+                      config: VisualizationConfig, *, scores: bool = False) -> widgets.Widget:
     original, mask = nib.load(str(scan_path)), nib.load(str(mask_path))
     if original.shape != mask.shape or not np.allclose(original.affine, mask.affine):
         raise ValueError("Le CT et le masque doivent être sur la même grille.")
     # Réorientation RAS pour l'affichage seulement, jamais à l'entrée du modèle.
     original, mask = nib.as_closest_canonical(original), nib.as_closest_canonical(mask)
     image = original.get_fdata(dtype=np.float32)
-    labels = np.asarray(mask.dataobj, dtype=np.uint8)
+    labels = np.asarray(mask.dataobj, dtype=np.float32 if scores else np.uint8)
     spacing = nib.affines.voxel_sizes(original.affine)
     cmap = ListedColormap(COLORS)
 
-    def draw(sagittal: int, coronal: int, axial: int) -> None:
+    def draw(sagittal: int, coronal: int, axial: int, threshold: float = 1.0) -> None:
         fig, axes = plt.subplots(1, 3, figsize=(16, 7))
         planes = [
             (image[:, :, axial].T, labels[:, :, axial].T, "Axial", spacing[1] / spacing[0], "G → D", "P → A"),
@@ -36,11 +36,16 @@ def view_segmentation(scan_path: str | Path, mask_path: str | Path,
         for axis, (ct, seg, title, aspect, xlabel, ylabel) in zip(axes, planes):
             axis.imshow(ct, cmap="gray", origin="lower", aspect=aspect,
                         vmin=config.hu_window[0], vmax=config.hu_window[1])
-            axis.imshow(np.ma.masked_equal(seg, 0), cmap=cmap, vmin=-0.5, vmax=7.5,
+            overlay = np.ma.masked_less_equal(seg, threshold) if scores else np.ma.masked_equal(seg, 0)
+            axis.imshow(overlay, cmap="autumn" if scores else cmap,
+                        vmin=threshold if scores else -0.5, vmax=threshold + 1 if scores else 7.5,
                         origin="lower", aspect=aspect, interpolation="nearest", alpha=config.alpha)
             axis.set(title=title, xlabel=xlabel, ylabel=ylabel)
-        fig.legend(handles=[Patch(color=COLORS[i], label=NAMES[i]) for i in range(1, 8)],
-                   loc="lower center", ncol=7)
+        if scores:
+            fig.suptitle(f"Score > {threshold:.2f} · jaune à partir de {threshold + 1:.2f}")
+        else:
+            fig.legend(handles=[Patch(color=COLORS[i], label=NAMES[i]) for i in range(1, 8)],
+                       loc="lower center", ncol=7)
         fig.tight_layout(rect=(0, 0.08, 1, 1))
         plt.show()
         plt.close(fig)
@@ -50,5 +55,19 @@ def view_segmentation(scan_path: str | Path, mask_path: str | Path,
                                 description=name, continuous_update=False)
         for name, size in zip(("sagittal", "coronal", "axial"), image.shape)
     }
+    if scores:
+        sliders["threshold"] = widgets.FloatSlider(value=1, min=0, max=max(2., float(labels.max())),
+                                                   step=0.01, description="Seuil", continuous_update=False)
     output = widgets.interactive_output(draw, sliders)
     return widgets.VBox([*sliders.values(), output])
+
+
+def view_anomalies(outputs: dict[Path, Path], config: VisualizationConfig) -> widgets.Widget:
+    from IPython.display import display
+
+    choice = widgets.Dropdown(options=[(p.name, p) for p in outputs], description="Scanner")
+
+    def show(scan: Path) -> None:
+        display(view_segmentation(scan, outputs[scan], config, scores=True))
+
+    return widgets.VBox([choice, widgets.interactive_output(show, {"scan": choice})])

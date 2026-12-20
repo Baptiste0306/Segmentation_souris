@@ -34,3 +34,20 @@ visualization:
 drive:
   input_dir: /content/drive/MyDrive/Data/nifti
   output_dir: /content/drive/MyDrive/AutoMICE_results
+anomaly:
+  test_dir: /content/drive/MyDrive/Segmentation_souris/Data/nifti
+  output_dir: /content/drive/MyDrive/Segmentation_souris/anomalies
+  url: https://springernature.figshare.com/ndownloader/files/12981293
+  # Indices XYZ d'origine, bornes supérieures exclues
+  test_crop: [[28, 276], [48, 280], [0, 729]]
+  reference_margins: [[24, 22], [18, 22], [0, 0]]
+  seed: 42
+  overlap: 0.25
+  clusters: [16, 32, 64, 128, 256]
+  level: 144
+  k: 64
+  samples_per_mouse: 20000
+  batch_size: 4096
+  epochs: 5
+  quantile: 0.99
+  min_count: 100
