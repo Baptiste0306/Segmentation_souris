@@ -1,0 +1,14 @@
+# Python 3.13 / Colab. Keep the installed torch/CUDA build when compatible.
+torch>=2.8,<2.16
+monai==1.5.1
+numpy>=2.1,<3
+nibabel>=5.3,<6
+scipy>=1.14.1,<2
+einops>=0.8,<0.9
+huggingface-hub>=0.36,<2
+pydantic>=2.10,<3
+PyYAML>=6.0.2,<7
+matplotlib>=3.9.2,<4
+ipywidgets>=8.1,<9
+tqdm>=4.65,<5
+scikit-learn>=1.6,<2

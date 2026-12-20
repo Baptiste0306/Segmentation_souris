@@ -233,3 +233,11 @@ __marimo__/
 data/
 weights/
 results/
+
+# Sorties des études locales
+/reports/**/*.png
+/reports/**/*.json
+/reports/**/*.csv
+/reports/**/*.md
+/reports/**/*.html
+*.npz

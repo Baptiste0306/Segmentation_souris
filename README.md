@@ -1,272 +1,40 @@
-# Détection d'anomalies sur micro-CT de souris avec AutoMICE
+# DINOv3 sur micro-CT de souris
 
-Ouvrir [anomaly_detection.ipynb](notebooks/anomaly_detection.ipynb) dans Colab avec un GPU.
-Les dix étapes appellent les fonctions de `src/`. Le dépôt cloné doit contenir cette version.
-Les paramètres se trouvent dans [default.yaml](configs/default.yaml), section `anomaly`.
+**Question** — À organe égal, les embeddings varient-ils davantage entre Rosenhain et 23S qu'entre deux animaux du même scanner ? L'étude est descriptive. Aucun apprentissage ni score tumoral.
 
-### Données et crops
+## Exécution Colab
 
-- **Test** — placer les NIfTI dans `MyDrive/Segmentation_souris/Data/nifti`.
-  Les fichiers retenus commencent par 23 et finissent par `_ct.nii` ou `_ct.nii.gz`.
-  Les 16 CT locaux de 8 souris mesurent 300 × 300 × 729 voxels à 0,153896 mm.
-  Après inspection des projections et de 12 tranches épaisses par CT, le crop XYZ
-  est `[28:276, 48:280, 0:729]`. Il conserve les extrémités et une partie du support
-  au contact des tissus. Vérifier tout nouveau positionnement.
-- **Référence** — [NACT de Rosenhain](https://springernature.figshare.com/ndownloader/files/12981293),
-  ZIP de 4,5 Go et conversions Analyze vers NIfTI dans `/content/rosenhain` uniquement.
-  Le premier dossier par ordre lexical avec une paire CT140 complète est retenu par souris.
-  Mélange avec graine 42, 15 souris pour K-Means et 5 pour la calibration.
-  Les dimensions varient. Les marges gauche/droite par axe sont (24,22), (18,22), (0,0)
-  voxels, estimées sur le premier CT140. Contrôler les cadres orange des 20 souris
-  à l'étape 2 avant de lancer les calculs.
+1. Rendre cette version accessible au clone dans [le notebook unique](notebooks/dinov3.ipynb). Activer un GPU. Demander l'accès aux [poids DINOv3 ViT-S/16](https://huggingface.co/facebook/dinov3-vits16-pretrain-lvd1689m) et autoriser le secret Colab `HF_TOKEN` en lecture. Python 3.13, dépendances dans [requirements.txt](requirements.txt).
+2. Monter Drive avec la première cellule. Adapter [dino.yaml](configs/dino.yaml) puis recharger la configuration. Les options de segmentation restent dans [default.yaml](configs/default.yaml). Déposer les CT dans `MyDrive/Segmentation_souris/Data/nifti`. Sélection par numéro de souris puis premier chemin FDG de forme `23S1_20231106_FDG_ct.nii.gz` ou `.nii`. La valeur de `count` s'applique à chaque cohorte, par défaut cinq.
+3. Étape 2 — Télécharger [NACT Rosenhain](https://springernature.figshare.com/ndownloader/files/12981293) dans /content/rosenhain, conserver le premier CT140 par identifiant et ses fichiers Bed et Organ1. Prévoir au moins 10 Go temporaires. Aucun scanner Rosenhain sur Drive. [AutoMICE](https://github.com/namijiang/AutoMICE) segmente les 23S dans leur orientation native avec son preprocessing à 0,2 mm et sa fenêtre fixe. Ses masques sont conservés sur Drive. Voir [licence et attribution](LICENSE-AutoMICE).
+4. Étape 3 — Parcourir les souris, les trois masques et les trois plans. Vérifier le support, le centrage, les limites des organes et les petits volumes. Suspendre l'exécution si la projection est incorrecte.
+5. Étapes 4 et 5 — Le benchmark traite la première souris et conserve le résultat. Temps synchronisé des trois vues, transferts inclus, hors chargement du modèle et écriture. Pic GPU alloué en Mio. Une relance avec cache affiche le temps enregistré. Les fichiers NPZ terminés sont réutilisés par souris.
+6. Étape 6 — Choisir dans `cfg.analysis` la vue, les deux souris, le masque PCA et les limites. **Pour réanalyser, exécuter uniquement 1 et 6** après extraction complète. Les CSV des effectifs et ratios et les réglages sont écrits par vue dans le répertoire affiché sous `MyDrive/Segmentation_souris/dinov3`. Une nouvelle analyse de la même vue remplace ses tableaux.
 
-### Calcul et reprise
+Le cache distingue les paramètres de préparation et d'extraction, hors taille du batch. Si les fichiers source changent sous le même nom, changer les répertoires de travail et de sortie pour éviter un cache périmé.
 
-1. Après le preprocessing AutoMICE, le Swin gelé extrait les cinq sorties brutes
-   (36 à 576 canaux, pas de 2 à 32 voxels). Comparer 25 % et 50 % sur le même CT
-   puis choisir le recouvrement à l'étape 4. Le temps inclut la fusion CPU et les
-   transferts, hors lecture, preprocessing et écriture. Le pic CUDA mesure la mémoire
-   allouée par PyTorch. Les mesures déjà enregistrées sont réutilisées.
-2. Les fenêtres de 128³ sont complétées à droite par des zéros. Les tokens communs
-   sont moyennés en FP32, fond compris. Les grilles XYZC FP16 et leurs affines centrées
-   sont dans `MyDrive/Segmentation_souris/anomalies/grids`. Prévoir plusieurs Go libres.
-   Relancer les cellules reprend au premier CT incomplet. Les étapes terminées sont
-   réutilisées avec les mêmes paramètres et fichiers.
-3. Chaque niveau utilise un quota égal par souris, plafonné par la plus petite grille.
-   Les cinq K utilisent les mêmes tokens sans normalisation. L'inertie est la somme
-   des distances au carré sur tout cet échantillon après les passes de `partial_fit`.
-   Les centroïdes, la répartition des souris et les courbes restent dans `kmeans/`.
-   Choisir le niveau et K à l'étape 7. Les valeurs 144 et 64 sont des exemples.
-4. Sur tous les tokens de validation, le quantile 0,99 des distances euclidiennes
-   est calculé par cluster. Sous 100 tokens ou si le quantile local est nul, le
-   quantile global prend le relais. Le score est la distance divisée par ce seuil.
-   Les cartes continues sont interpolées sur le CT initial, avec zéro hors crop.
-   Le curseur affiche les scores strictement supérieurs à 1 par défaut.
+## De la souris au patch
 
-**Interprétation** — une anomalie indique un écart aux références. Le support, le protocole
-d'acquisition ou la position peuvent aussi produire un score élevé. La spécificité
-tumorale reste à évaluer. Le reste du document décrit le modèle et le notebook
-de segmentation d'organes historique.
+- [Préparation du rapport](src/domain_shift.py) réutilisée sur tout le corps. Grille RAS isotrope à 0,2 mm, interpolation linéaire du CT et plus proche voisin des labels. Exclusion du support via Bed ou structures fixes sur plus de 85 % de Z, ouverture à 1,2 mm, composante principale et remplissage axial. **Une boîte englobante par souris**, contrôlée contre les [dix bornes du rapport](configs/body_crops.json) en indices XYZ après rééchantillonnage, fin exclue. Les organes ne déterminent jamais le crop. L'extérieur du corps prend la borne basse de la fenêtre.
+- [Masques](src/anatomy.py) harmonisés par nom dans Organ1.cls, car la numérotation varie. Ordre AutoMICE de 1 à 7 — vessie, poumons, cœur, foie, intestin, reins, rate. Autres classes à zéro. Ouverture sphérique 3D de 0,4 mm, suppression des composantes à six voisins sous les seuils en mm³, érosion de 0,6 mm. Contour interne = ouvert moins érodé. Les seuils sont des valeurs de départ à contrôler.
+- [Extraction](src/dino.py) sur une grille centrée de pas 6 voxels (1,2 mm). Coupes complètes, padding symétrique à un multiple de 16, aucun étirement. Fenêtre fixe [−300, 500] du rapport, gris répliqué et standardisation RGB ImageNet. Aucune mise à l'échelle individuelle. ViT-S/16 gelé en mode évaluation, calcul mixte GPU. Chaque coupe utile est calculée une fois. Lecture du patch contenant le point après padding, sans CLS ni registres. Un patch couvre 3,2 × 3,2 mm et plusieurs points peuvent le partager.
+- Chaque NPZ contient les vues FP16 `axial`, `sagittal`, `coronal` (384 chacune), `multi` dans cet ordre (1 152), identifiant, scanner, XYZ recadrés, affine, coordonnées physiques en mm et trois colonnes de labels `opened`, `eroded`, `border`. Même index de ligne pour tous les tableaux. Les mm sont propres au scanner de la souris, sans recalage interindividuel.
 
-## Audit du modèle officiel
+## Comment interpréter les comparaisons
 
-Sources inspectées :
+[Statistiques](src/statistics.py) dans toutes les dimensions de la vue choisie. Pour deux groupes A et B de moyennes arithmétiques cA et cB, le rapport vaut
 
-- [Code AutoMICE](https://github.com/namijiang/AutoMICE/tree/548902fe225d4c7cba3062300f6b8a18a6b69266),
-  commit `548902fe225d4c7cba3062300f6b8a18a6b69266`.
-- [Poids et fiche Hugging Face](https://huggingface.co/namijiang98/AutoMICE/tree/a9be3b6ee66a3786b0bfc7343d05d4f71bab4760),
-  révision `a9be3b6ee66a3786b0bfc7343d05d4f71bab4760`.
-- [Jiang et al., Bioengineering, 2024](https://pmc.ncbi.nlm.nih.gov/articles/PMC11673508/),
-  DOI : [10.3390/bioengineering11121255](https://doi.org/10.3390/bioengineering11121255).
+**R = d(cA, cB) / ((moyenne d(A, cA) + moyenne d(B, cB)) / 2)**.
 
-**Les poids sans contraste ne sont pas identifiés avec certitude dans la release publique.**
-L'article distingue les entraînements NACT (native CT, 65 kVp) et CECT (avec contraste,
-75 kVp), et évalue le modèle NACT sur un jeu externe à 40 kVp. Hugging Face ne fournit
-qu'un `model.pt`, décrit comme la configuration « test4 », sans correspondance explicite
-avec NACT ou CECT. Le checkpoint contient `epoch`, `best_acc` et `state_dict`, sans
-identifiant du jeu d'entraînement. Le nombre de canaux et les formes des poids ne
-permettent pas d'en déduire le contraste.
+Une dispersion nulle produit NaN. Distances euclidienne, 1 − cosinus et euclidienne divisant chaque différence de coordonnée par son écart-type sur l'échantillon équilibré du masque étudié (dimensions constantes neutralisées). Échelle commune aux paires d'une analyse, recalculée par type de masque.
 
-Il faut obtenir des auteurs la confirmation « test4 = NACT » ou le checkpoint NACT
-avec sa configuration. Le notebook peut déjà tester le checkpoint public, mais le
-rapport conserve `contrast_status: unconfirmed` ; ses résultats restent exploratoires.
-Le code ne présente jamais ce fichier comme un modèle NACT certifié.
+- Tirage reproductible sans remise, même nombre par couple souris-organe admissible pour un masque, limité par la plus petite strate et `samples`. Les strates sous `minimum` figurent avec zéro utilisé dans les effectifs. Les comparaisons entre organes restent internes à une souris. À organe identique, distinguer les paires intra-scanner et inter-scanners.
+- `body` compare le corps entier, y compris les points sans organe, à effectif égal par souris. `organs` regroupe à poids égal les organes ouverts présents chez toutes les souris. Comparer les contours et intérieurs sur les mêmes paires disponibles. Les points ouverts incluent les deux.
+- [Graphiques](src/plots.py) interactifs. PCA commune aux groupes sélectionnés avant limitation à 500 points par souris et organe. Variance expliquée sur les axes. Ellipsoïdes à un écart-type dans la projection, sans interprétation en intervalle de confiance. Cartes de chaleur et boîtes à moustaches calculées avant PCA. Choisir `same_mouse` pour la matrice entre organes.
+- Une hausse systématique de R inter-scanners face aux deux groupes intra-scanner, y compris dans les intérieurs, fragiliserait le transfert. Un écart limité aux contours suggérerait de contrôler les annotations et la résolution. Un écart global disparu sur les organes communs suggérerait un effet du champ couvert. Examiner les deux scanners séparément dans les CSV et confronter les vues avant de conclure.
 
-L'article décrit un prétraitement expérimental à 0,14 mm et un nettoyage manuel du
-support d'immobilisation. La **release logicielle** et la fiche du checkpoint spécifient
-0,2 mm. Ce projet suit exactement le preprocessing de cette release, sans nettoyage
-manuel ni crop ajouté.
+**Limites** — Cinq animaux par cohorte, paires dépendantes, différences de posture, de champ, de bruit et de protocole. Les orientations Analyze sont inférées. Le masque corporel peut perdre du tissu fin. Les annotations Rosenhain et les prédictions AutoMICE peuvent avoir des biais différents. Un point intérieur peut encore voir une frontière. Une faible séparation des barycentres ne prouve ni équivalence des distributions ni sensibilité tumorale.
 
-| Réglage | Release officielle et projet |
-| --- | --- |
-| Architecture | Swin UNETR, 1 canal d'entrée, 8 classes, `feature_size=36` |
-| Construction du réseau | Sans `img_size`, `patch_size=2`, `downsample=automice_legacy`, `use_v2=false` |
-| Prétraitement | NibabelReader → ajout canal → Spacingd bilinéaire 0,2 mm → clipping/normalisation → tenseur |
-| Intensités | [-1000, 5000] HU → [0, 1], après application du slope/intercept NIfTI |
-| Orientation | Conservée ; aucune transformation `Orientationd` |
-| Fenêtres d'inférence | 128 × 128 × 128, overlap 0,8, fusion gaussienne |
-| Batch des fenêtres | 1 pour T4, au lieu de 4 dans le CLI officiel |
-| Assemblage des logits | CPU pour limiter la mémoire GPU, au lieu du GPU dans le CLI |
-| Précision | FP32 par défaut ; AMP FP16 optionnel, pouvant modifier légèrement les résultats |
+## Vérification et historique
 
-Le pipeline, les arguments du constructeur et la table `LABEL_NAMES` sont repris des
-petits modules officiels au commit indiqué, avec attribution et copie de leur
-[licence Apache-2.0](LICENSE-AutoMICE). Aucun réseau personnalisé n'est réimplémenté :
-le constructeur reste `monai.networks.nets.SwinUNETR`.
-
-La release impose MONAI 1.2.0, incompatible avec Python récent. Ce projet utilise
-**MONAI 1.5.1 et NumPy 2**, pour le runtime Colab **Python 3.13**.
-Les adaptations préservent l'architecture et la séquence de preprocessing :
-
-- `AddChanneld` devient `EnsureChannelFirstd(channel_dim="no_channel")`, ajoutant
-  le même axe de canal.
-- `img_size`, supprimé du constructeur MONAI, n'est plus transmis. Ce paramètre
-  n'effectuait aucun redimensionnement. Le patch embedding de taille 2 et le
-  downsampling historique sont explicites, avec `use_v2=false`.
-- `AutoMICEPatchMerging`, dans `src/model.py`, conserve exactement le regroupement
-  3D de MONAI 1.2, y compris ses doublons historiques. Les versions récentes ont
-  corrigé ce regroupement : utiliser directement leur `merging` change les prédictions
-  avec les mêmes poids, malgré un chargement strict réussi. L'adaptateur reprend
-  uniquement cette opération ; ses couches restent celles de MONAI et sont passées
-  au constructeur par son argument natif `downsample`. Le mode YAML est nommé
-  `automice_legacy` pour le distinguer du `merging` actuel.
-- Les poids doivent passer `load_state_dict(strict=True)` sans modification des clés.
-- Le scalaire NumPy `best_acc` est chargé avec `weights_only=True` et une liste
-  ciblée de types autorisés. Un alias local reconnaît l'ancien chemin
-  `numpy.core.multiarray.scalar`, renommé `numpy._core.multiarray.scalar` dans NumPy 2.
-
-Aucun monkey patch n'est appliqué au runtime. Le chargement est effectué sur CPU,
-avant transfert sur GPU. Voir le [constructeur et le regroupement MONAI 1.5.1](https://github.com/Project-MONAI/MONAI/blob/1.5.1/monai/networks/nets/swin_unetr.py).
-
-La reprojection du CLI officiel utilise un zoom fondé sur les dimensions seules.
-Ici, elle utilise les **affines physiques** source/cible, au plus proche voisin,
-et restaure dimensions, affine, unités, qform et sform d'origine. Le masque est un NIfTI
-`uint8` contenant les IDs 0 à 7. Le preprocessing n'effectue ni crop ni redimensionnement
-à une taille fixe ; MONAI peut compléter temporairement une petite image aux bords
-pour une fenêtre, puis retire ce padding dans ses sorties.
-
-| ID | Organe |
-| --- | --- |
-| 0 | Fond |
-| 1 | Vessie |
-| 2 | Poumons |
-| 3 | Cœur |
-| 4 | Foie |
-| 5 | Intestin |
-| 6 | Reins |
-| 7 | Rate |
-
-## Organisation
-
-```text
-configs/default.yaml       # tous les réglages du pipeline
-src/config.py              # validation Pydantic du YAML
-src/preprocessing/         # chargement, inspection, preprocessing officiel, reprojection
-src/model.py               # téléchargement versionné, chargement strict, rapport checkpoint
-src/inference.py           # sliding window, mesures de temps/mémoire, sauvegarde et rapport
-src/data.py                # liste récursive des NIfTI du Drive monté
-src/visualization.py       # superposition interactive dans les trois plans et légende
-notebooks/inference.ipynb  # orchestration Colab
-tests/                     # tests synthétiques du preprocessing et de l'inférence
-requirements.txt           # dépendances pour Colab Python 3.13
-```
-
-Les données, résultats, caches et poids sont exclus de Git. Aucun scanner ni checkpoint
-n'est distribué dans ce dépôt. Le code adapté d'AutoMICE conserve sa licence Apache-2.0 ;
-citer AutoMICE, MONAI et Swin UNETR lors de l'utilisation scientifique des résultats.
-
-## Exécution dans Google Colab
-
-1. Publier ces fichiers dans votre dépôt GitHub pour rendre le clone disponible.
-2. Ouvrir [notebooks/inference.ipynb](notebooks/inference.ipynb) dans Colab,
-   puis sélectionner **Exécution → Modifier le type d'exécution → GPU T4**.
-   Le runtime Python 3.13 actuel est pris en charge.
-3. Exécuter la cellule d'installation. Elle conserve exactement la version de
-   PyTorch préinstallée en générant une contrainte `torch==<version présente>`,
-   y compris le suffixe CUDA éventuel, et utilise les dépendances existantes si
-   elles satisfont `requirements.txt`. Aucun paquet audio/vision ni toolkit CUDA
-   n'est ajouté. Un conflit de versions provoque une erreur au lieu d'un remplacement
-   de PyTorch. La plage demandée est `torch>=2.8,<2.16`, incluant le build
-   `2.14.1+cu130` du runtime Colab utilisé ici. La borne supérieure exclut PyTorch
-   2.16, dont l'import avec cette version de MONAI a échoué lors des tests locaux.
-   Si Colab demande un redémarrage après modification d'une bibliothèque déjà
-   importée, redémarrer la session puis reprendre à la cellule suivante.
-4. Monter Google Drive. Le dossier d'entrée est
-   **`/content/drive/MyDrive/Data/nifti`**, configurable dans `configs/default.yaml`.
-   Les NIfTI sont recherchés récursivement dans ce dossier et ses sous-dossiers.
-5. Choisir un NIfTI dans la liste déroulante. Le scanner est lu directement depuis
-   le Drive monté. Vérifier son rapport géométrique et ses intensités.
-6. Télécharger les poids officiels et examiner le rapport du checkpoint.
-7. Lancer l'inférence et examiner les superpositions avec les trois curseurs.
-
-Les résultats sont écrits dans `MyDrive/AutoMICE_results/<sous-dossier du scan>/<horodatage>/` :
-`<nom>_seg.nii.gz`, un rapport JSON associé et `drive_source.json`.
-Le rapport contient configuration, versions, grilles avant/après, avertissements,
-volumes par organe, durée et pics mémoire GPU alloué/réservé. Les organes absents
-figurent aussi dans le rapport avec un volume nul. Chaque exécution crée un dossier
-distinct pour éviter d'écraser les résultats d'un essai précédent.
-
-Les paramètres sont centralisés dans [configs/default.yaml](configs/default.yaml).
-En cas de mémoire insuffisante, garder `sw_batch_size: 1` et `output_device: cpu`,
-libérer les autres modèles du GPU, puis éventuellement activer `amp: true`.
-Le recouvrement officiel de 0,8 est coûteux ; aucune durée T4 n'est présumée avant
-mesure. L'assemblage CPU consomme aussi plusieurs Go de RAM selon le volume.
-
-L'affichage réoriente les données en RAS uniquement pour l'inspection, masque le fond
-et affiche une couleur par organe avec les proportions physiques des voxels. Pour
-les acquisitions obliques, les coupes suivent les axes natifs réorientés, sans
-rééchantillonnage orthogonal supplémentaire.
-
-## Vérification locale
-
-Depuis la racine du dépôt, avec Python 3.13 :
-
-```bash
-python -m venv .venv
-# Linux/macOS : source .venv/bin/activate
-# Windows PowerShell : .venv\Scripts\Activate.ps1
-python -m pip install -r requirements-dev.txt
-python -m pytest -q
-```
-
-Inspection et preprocessing du scanner local, sans télécharger de poids :
-
-```python
-from src.config import load_config
-from src.preprocessing import preprocess_volume
-
-config = load_config()
-prepared = preprocess_volume(
-    r"C:\Users\Bapti\Documents\SDI\Projet FDE\src\nifti\23S12\20231220_FES\23S12_20231220_FES_ct.nii.gz",
-    config.preprocessing,
-)
-print(prepared.report)
-print(prepared.tensor.shape)
-```
-
-Les tests synthétiques couvrent le clipping/normalisation, les coefficients d'intensité
-NIfTI, l'espacement, l'absence de crop/réorientation, une reprojection oblique, la
-conservation des métadonnées spatiales et les entrées invalides. Un modèle simple
-de test vérifie l'assemblage des fenêtres et l'écriture du rapport, sans prétendre
-valider la qualité anatomique du réseau préentraîné.
-
-Vérifications de la migration, sur CPU avec Python 3.13.13, PyTorch 2.11.0 puis
-2.14.1, MONAI 1.5.1 et NumPy 2.1.3 :
-
-- 11 tests réussis, en activant le contrôle optionnel du checkpoint local.
-  Le test du regroupement des voxels protège le comportement historique d'AutoMICE.
-- Checkpoint officiel chargé strictement : 35 072 774 paramètres, `epoch=899`,
-  `best_acc≈0,893793` (métrique stockée, sans indication NACT/CECT).
-  Une passe CPU sur une fenêtre de contrôle 64³ retourne huit canaux finis.
-- Comparaison avec l'ancienne pile MONAI 1.3.2 / PyTorch 2.5.1 sur une entrée
-  de contrôle 64³ : écart maximal des logits `3,82 × 10⁻⁵` avec PyTorch 2.11
-  et `5,34 × 10⁻⁵` avec PyTorch 2.14.1, aucun label différent dans les deux cas.
-- Égalité exacte du preprocessing et des affines avec la référence officielle MONAI 1.2
-  sur le volume synthétique anisotrope à axes permutés/inversés.
-- Schéma du notebook et syntaxe de toutes ses cellules Python validés ; dépendances
-  de l'environnement contrôlées avec `uv pip check`.
-
-Le test des poids reste optionnel pour que les tests ordinaires ne téléchargent
-aucun checkpoint. Pour l'activer avec un fichier officiel présent localement :
-
-```powershell
-$env:AUTOMICE_CHECKPOINT = ".cache/model.pt"
-python -m pytest -q
-```
-
-Sous Linux : `AUTOMICE_CHECKPOINT=/chemin/model.pt python -m pytest -q`.
-
-Le scanner local a également été prétraité lors de la validation initiale :
-300 × 300 × 729, orientation RAS, espacement 0,153896 mm ; sortie
-231 × 231 × 561 à 0,2 mm, intensités dans [0, 1]. Intensités originales :
-min −1749, max 12873 ; percentiles 1/50/99 : −1064/−996/877 HU.
-
-L'inférence complète sur le scanner réel et les mesures de performance T4 restent
-à exécuter dans Colab : aucun GPU CUDA n'est disponible dans cet environnement.
-
-L'étalonnage HU ne peut pas être certifié par les seuls percentiles : vérifier l'air
-et les tissus sur vos données et auprès du scanner. Le code avertit notamment lorsque
-toutes les valeurs sont positives et ne soustrait jamais arbitrairement 1024.
-Les écarts de kV, de positionnement et de bruit doivent être considérés dans
-l'évaluation du transfert. Une inspection visuelle est un premier contrôle ; des
-annotations indépendantes sont nécessaires pour quantifier la qualité par organe.
+Lancer `python -m pytest -q` après installation de `requirements-dev.txt`. Les tests couvrent notamment la géométrie des vues, les masques, la reprise de l'analyse et les graphiques. [Archive AutoMICE et K-Means](archive/automice_anomaly_detection/README.md). Les sorties locales de reports/ sont ignorées par Git.

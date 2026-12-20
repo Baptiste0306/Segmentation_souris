@@ -12,3 +12,6 @@ matplotlib>=3.9.2,<4
 ipywidgets>=8.1,<9
 tqdm>=4.65,<5
 scikit-learn>=1.6,<2
+transformers>=4.57,<5
+plotly>=6,<7
+nbformat>=5.10,<6

@@ -69,35 +69,7 @@ class DriveConfig(Settings):
     output_dir: str
 
 
-Bounds = tuple[tuple[int, int], tuple[int, int], tuple[int, int]]
-
-
-class AnomalyConfig(Settings):
-    test_dir: Path
-    output_dir: Path
-    url: str
-    test_crop: Bounds
-    reference_margins: Bounds
-    seed: int
-    overlap: Literal[0.25, 0.5]
-    clusters: list[int]
-    level: Literal[36, 72, 144, 288, 576]
-    k: int
-    samples_per_mouse: int = Field(gt=0)
-    batch_size: int = Field(gt=0)
-    epochs: int = Field(gt=0)
-    quantile: float = Field(gt=0, le=1)
-    min_count: int = Field(gt=0)
-
-    @model_validator(mode="after")
-    def check_clusters(self) -> "AnomalyConfig":
-        if self.k not in self.clusters or min(self.clusters) < 2 or max(self.clusters) > self.batch_size:
-            raise ValueError("Vérifier K, les candidats et la taille de batch.")
-        return self
-
-
 class Config(Settings):
-    anomaly: AnomalyConfig
     preprocessing: PreprocessingConfig
     model: ModelConfig
     inference: InferenceConfig

@@ -1,0 +1,65 @@
+# Étude descriptive indépendante. Aucun paramètre AutoMICE n'est modifié.
+spacing_mm: 0.2
+body_threshold: -400
+opening_mm: 1.2
+roi_radius_mm: 0.6
+tissue_radius_mm: {graisse: 0.4, os: 0.4}
+window: [-300, 500]
+output: reports/domain_shift
+cache: .cache/domain_shift/prepared
+scans:
+  - mouse: M01
+    group: Rosenhain
+    path: .cache/domain_shift/raw/M01/CT140.hdr
+    bed: .cache/domain_shift/raw/M01/Bed.hdr
+    rois: {muscle: [29, 43, 43], graisse: [98, 24, 91], foie: [105, 43, 154], os: [53, 34, 27]}
+    landmarks: {thorax: 201, liver: 154}
+  - mouse: M02
+    group: Rosenhain
+    path: .cache/domain_shift/raw/M02/CT140.hdr
+    bed: .cache/domain_shift/raw/M02/Bed.hdr
+    rois: {muscle: [16, 38, 44], graisse: [94, 19, 92], foie: [100, 43, 156], os: [62, 33, 28]}
+    landmarks: {thorax: 204, liver: 156}
+  - mouse: M03
+    group: Rosenhain
+    path: .cache/domain_shift/raw/M03/CT140.hdr
+    bed: .cache/domain_shift/raw/M03/Bed.hdr
+    rois: {muscle: [39, 25, 42], graisse: [113, 24, 88], foie: [100, 43, 149], os: [53, 33, 26]}
+    landmarks: {thorax: 195, liver: 149}
+  - mouse: M04
+    group: Rosenhain
+    path: .cache/domain_shift/raw/M04/CT140.hdr
+    bed: .cache/domain_shift/raw/M04/Bed.hdr
+    rois: {muscle: [30, 43, 44], graisse: [98, 20, 92], foie: [100, 43, 157], os: [50, 31, 28]}
+    landmarks: {thorax: 205, liver: 157}
+  - mouse: M05
+    group: Rosenhain
+    path: .cache/domain_shift/raw/M05/CT140.hdr
+    bed: .cache/domain_shift/raw/M05/Bed.hdr
+    rois: {muscle: [35, 44, 44], graisse: [111, 27, 93], foie: [100, 43, 158], os: [52, 32, 44]}
+    landmarks: {thorax: 206, liver: 158}
+  - mouse: 23S1
+    group: 23S
+    path: 'C:/Users/Bapti/Documents/SDI/Projet FDE/src/nifti/23S1/20231106_FDG/23S1_20231106_FDG_ct.nii.gz'
+    rois: {muscle: [30, 55, 147], graisse: [87, 42, 173], foie: [95, 65, 225], os: [85, 51, 122]}
+    landmarks: {thorax: 276, liver: 225}
+  - mouse: 23S2
+    group: 23S
+    path: 'C:/Users/Bapti/Documents/SDI/Projet FDE/src/nifti/23S2/20231106_FDG/23S2_20231106_FDG_ct.nii.gz'
+    rois: {muscle: [25, 50, 147], graisse: [100, 46, 173], foie: [95, 85, 235], os: [95, 52, 121]}
+    landmarks: {thorax: 275, liver: 235}
+  - mouse: 23S3
+    group: 23S
+    path: 'C:/Users/Bapti/Documents/SDI/Projet FDE/src/nifti/23S3/20231106_FDG/23S3_20231106_FDG_ct.nii.gz'
+    rois: {muscle: [30, 52, 147], graisse: [110, 43, 173], foie: [100, 65, 224], os: [66, 47, 121]}
+    landmarks: {thorax: 275, liver: 224}
+  - mouse: 23S4
+    group: 23S
+    path: 'C:/Users/Bapti/Documents/SDI/Projet FDE/src/nifti/23S4/20231107_FDG/23S4_20231107_FDG_ct.nii.gz'
+    rois: {muscle: [25, 57, 161], graisse: [110, 53, 190], foie: [95, 65, 246], os: [90, 65, 133]}
+    landmarks: {thorax: 302, liver: 246}
+  - mouse: 23S5
+    group: 23S
+    path: 'C:/Users/Bapti/Documents/SDI/Projet FDE/src/nifti/23S5/20231106_FDG/23S5_20231106_FDG_ct.nii.gz'
+    rois: {muscle: [24, 47, 148], graisse: [90, 37, 173], foie: [95, 65, 225], os: [96, 48, 122]}
+    landmarks: {thorax: 277, liver: 225}
