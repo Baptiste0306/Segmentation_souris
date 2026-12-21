@@ -1,4 +1,4 @@
-count: 5
+count: 1
 input_dir: /content/drive/MyDrive/Segmentation_souris/Data/nifti
 output: /content/drive/MyDrive/Segmentation_souris/dinov3
 work: /content/rosenhain
