@@ -15,12 +15,11 @@ from src.study import ORGANS
 from src.visualization import NAMES, view_segmentation
 
 
-def review_masks(cfg: Registration, masks: dict[str, Path], raw_masks: dict[str, Path]) -> None:
-    """Compare les labels avant et après filtrage sur le CT natif."""
-    @widgets.interact(mouse=list(masks), version=["Filtrée", "Brute"])
-    def show(mouse: str, version: str) -> None:
-        path = masks[mouse] if version == "Filtrée" else raw_masks[mouse]
-        display(view_segmentation(cfg.ct(mouse), path, load_config().visualization))
+def review_masks(cfg: Registration, masks: dict[str, Path]) -> None:
+    """Affiche les organes filtrés par le masque corporel sur le CT natif."""
+    @widgets.interact(mouse=list(masks))
+    def show(mouse: str) -> None:
+        display(view_segmentation(cfg.ct(mouse), masks[mouse], load_config().visualization))
 
 
 def show_dice(results: dict[str, dict]) -> None:

@@ -14,7 +14,7 @@ Le score est la moyenne des Dice binaires pondérée par `weights` (poumons et v
 
 Les coupes axiale, sagittale et coronale sont synchronisées avant et après. Le mode rouge/vert montre les deux CT avec la même fenêtre. Le jaune indique des intensités similaires et élevées. Le mode contours superpose les organes choisis au CT fixe. Le curseur d’opacité agit en mode fusion. Le centrage utilise le barycentre de l’organe fixe.
 
-Après AutoMICE, l’étape 2 applique le masque corporel du K-Means sur les cinq souris. Elle reprend `common.spacing_mm` et `common.body_mask` de [segmentation_benchmark.yaml](configs/segmentation_benchmark.yaml), sans appliquer le crop propre aux 25SSC. Le masque du corps est reprojeté au plus proche voisin sur le CT natif. Tout label extérieur passe à zéro. L’étape 3 permet de comparer la version brute et la version filtrée, notamment pour vérifier que les poumons sont conservés. Le recalage et les Dice utilisent uniquement la version filtrée. Modifier le filtre puis reprendre à l’étape 2 réutilise les prédictions brutes.
+Après AutoMICE, l’étape 2 applique le masque corporel du K-Means sur les cinq souris. Elle reprend `common.spacing_mm` et `common.body_mask` de [segmentation_benchmark.yaml](configs/segmentation_benchmark.yaml), sans appliquer le crop propre aux 25SSC. Le masque du corps est reprojeté au plus proche voisin sur le CT natif. Tout label extérieur passe à zéro. Le contrôle visuel de l’étape 3, le recalage et les Dice utilisent uniquement les organes filtrés. Modifier le filtre puis reprendre à l’étape 2 réutilise les prédictions brutes.
 
 ## Exécution du benchmark des embeddings
 
