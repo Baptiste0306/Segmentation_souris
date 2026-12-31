@@ -15,6 +15,20 @@ from src.study import ORGANS
 from src.visualization import NAMES, view_segmentation
 
 
+def show_organ_volumes(cfg: Registration, masks: dict[str, Path]) -> None:
+    """Vérifie les volumes disponibles sur la grille utilisée pour le Dice."""
+    grid = reference_grid(cfg)
+    print("Volumes filtrés en mm³ sur la grille de recalage (* organe requis)")
+    titles = [name + ("*" if cfg.weights.get(key, 0) else "")
+              for name, key in zip(NAMES[1:], ORGANS[1:])]
+    print(f"{'Souris':<12}" + "".join(f"{name:>12}" for name in titles))
+    for mouse, path in masks.items():
+        labels = on_grid(path, grid, np.eye(4))
+        counts = np.bincount(labels.ravel(), minlength=len(ORGANS))[1:]
+        volumes = [f"{n * cfg.spacing_mm**3:.2f}" if n else "absent" for n in counts]
+        print(f"{mouse:<12}" + "".join(f"{v:>12}" for v in volumes))
+
+
 def review_masks(cfg: Registration, masks: dict[str, Path]) -> None:
     """Affiche les organes filtrés par le masque corporel sur le CT natif."""
     @widgets.interact(mouse=list(masks))
@@ -92,7 +106,9 @@ def view_registration(cfg: Registration, masks: dict[str, Path], results: dict[s
                     alpha=widgets.FloatSlider(value=0.5, max=1, step=0.05, description="Opacité",
                                               continuous_update=False),
                     selected=widgets.SelectMultiple(options=dict(zip(NAMES[1:], range(1, 8))),
-                                                    value=(1, 2), description="Contours", rows=7))
+                                                    value=tuple(i for i, n in enumerate(ORGANS)
+                                                                if cfg.weights.get(n, 0) > 0),
+                                                    description="Contours", rows=7))
 
     def draw(mouse: str, mode: str, alpha: float, selected: tuple, **xyz: int) -> None:
         fig, axes = plt.subplots(2, 3, figsize=(13, 11))
