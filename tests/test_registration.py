@@ -4,7 +4,7 @@ import nibabel as nib
 import numpy as np
 import pytest
 
-from src.registration import Registration, register_cohort
+from src.registration import Registration, filter_organs, register_cohort
 from src.rigid import dice, organ_masks, project, register, rigid_matrix
 
 
@@ -63,3 +63,24 @@ def test_out_of_field_is_not_dropped():
     transform = np.eye(4)
     transform[0, 3] = 5
     assert dice(mask, mask, transform) == 0.5
+
+
+def test_body_filter_in_native_coordinates(tmp_path):
+    ct = np.full((48, 48, 72), -1000, dtype=np.int16)
+    ct[5:40, 4:32, 8:60] = 50
+    labels = np.zeros_like(ct, dtype=np.uint8)
+    labels[20, 14, 33] = 2
+    labels[20, 43, 33] = 4
+    affine = np.diag([0.3, -0.3, 0.3, 1])
+    affine[:3, 3] = [-5, 6, 8]
+    raw = tmp_path / "raw.nii.gz"
+    nib.save(nib.Nifti1Image(ct, affine), tmp_path / "ct.nii.gz")
+    nib.save(nib.Nifti1Image(labels, affine), raw)
+    cfg = Registration(input_dir=tmp_path, output=tmp_path, reference="ref",
+                       scans={"ref": "ct.nii.gz", "other": "other.nii.gz"},
+                       weights={"lung": 1}, spacing_mm=0.2, steps=[(1, 5)], max_sweeps=2)
+    result = nib.load(filter_organs(cfg, {"ref": raw})["ref"])
+    np.testing.assert_allclose(result.affine, affine)
+    np.testing.assert_array_equal(nib.load(raw).dataobj, labels)
+    labels[20, 43, 33] = 0
+    np.testing.assert_array_equal(result.dataobj, labels)

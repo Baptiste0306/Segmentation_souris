@@ -24,15 +24,21 @@ def crop_image(image: nib.Nifti1Image,
     return image.slicer[tuple(slice(a, b) for a, b in bounds)]
 
 
+def resample_ct(path: Path, spacing_mm: float) -> nib.Nifti1Image:
+    """Place le CT complet sur la grille RAS isotrope du masque corporel."""
+    image = nib.load(path)
+    if len(image.shape) != 3:
+        raise ValueError("Un CT scalaire 3D est attendu.")
+    source = nib.Nifti1Image(image.get_fdata(dtype=np.float32), image.affine)
+    return resample_to_output(source, voxel_sizes=(spacing_mm,)*3, order=1, cval=-1000)
+
+
 def prepare_scan(scan: ScanSpec, cache: Path, spacing_mm: float,
                  bounds: tuple[tuple[int, int], tuple[int, int], tuple[int, int]] | None,
                  mask_cfg: BodyMaskConfig) -> None:
     """Calcule le masque avant le crop pour distinguer le corps du support."""
     image = nib.load(scan.path)
-    if len(image.shape) != 3:
-        raise ValueError("Un CT scalaire 3D est attendu.")
-    source = nib.Nifti1Image(image.get_fdata(dtype=np.float32), image.affine)
-    resampled = resample_to_output(source, voxel_sizes=(spacing_mm,)*3, order=1, cval=-1000)
+    resampled = resample_ct(scan.path, spacing_mm)
     mask = body_mask(resampled.get_fdata(dtype=np.float32), mask_cfg)
     if bounds is None:
         bounds = body_bounds(mask)

@@ -75,6 +75,36 @@ def segment_cohort(cfg: Registration) -> dict[str, Path]:
     return masks
 
 
+def filter_organs(cfg: Registration, raw_masks: dict[str, Path]) -> dict[str, Path]:
+    """Conserve les labels AutoMICE uniquement à l'intérieur du corps."""
+    from src.benchmark_data import load_benchmark
+    from src.preprocessing.body import body_mask
+    from src.preprocessing.crop import resample_ct
+
+    benchmark = load_benchmark()
+    filtered = {}
+    for mouse, path in raw_masks.items():
+        key = cache_key(signature(path), benchmark.spacing_mm, benchmark.body_mask.model_dump())
+        target = path.parent / f"organs_in_body_{key}.nii.gz"
+        filtered[mouse] = target
+        if target.exists():
+            continue
+        ct = resample_ct(cfg.ct(mouse), benchmark.spacing_mm)
+        body = body_mask(ct.get_fdata(dtype=np.float32), benchmark.body_mask)
+        raw = nib.load(path)
+        # Seul le masque corporel est reprojeté, les labels restent sur le CT natif.
+        inside = project(body, ct.affine, (raw.shape, raw.affine), np.eye(4))
+        labels = np.asarray(raw.dataobj, dtype=np.uint8)
+        kept = labels * inside
+        removed = np.bincount(labels[inside == 0], minlength=len(ORGANS))
+        counts = ", ".join(f"{n}={v}" for n, v in zip(ORGANS[1:], removed[1:]) if v)
+        print(f"{mouse} · voxels retirés hors corps : {counts or 'aucun'}")
+        temp = target.with_suffix(".tmp.nii.gz")
+        nib.save(nib.Nifti1Image(kept, raw.affine, raw.header), temp)
+        temp.replace(target)
+    return filtered
+
+
 def reference_grid(cfg: Registration) -> tuple:
     """Grille isotrope RAS couvrant le CT de référence."""
     image = nib.load(cfg.ct(cfg.reference))
