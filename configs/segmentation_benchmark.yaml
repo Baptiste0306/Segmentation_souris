@@ -6,7 +6,7 @@ common:
   other: null  # Tirage reproductible d'une autre souris.
   seed: 42
   spacing_mm: 0.2
-  crop_mm: [50, 50, 130]
+  crop: [[65, 165], [40, 140], [50, 350]]  # XYZ RAS après rééchantillonnage, fin exclue. Série 25SSC.
   window: [-300, 500]
   step: 6  # Pas de grille, en voxels rééchantillonnés.
   batch: 8  # Coupes par batch GPU.

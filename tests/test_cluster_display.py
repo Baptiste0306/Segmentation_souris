@@ -2,7 +2,7 @@
 import numpy as np
 
 from src.benchmark_data import load_benchmark
-from src.benchmark_viewer import filter_small_clusters
+from src.benchmark_viewer import draw_cluster_contours, filter_small_clusters
 
 
 def test_filters_components_separately_and_preserves_input() -> None:
@@ -37,3 +37,18 @@ def test_display_threshold_does_not_invalidate_embeddings_or_centers() -> None:
     cfg.display_min_cluster_fraction = .1
     assert cfg.run == embeddings
     assert result_folder(cfg, 'dinov3', '25SSC15', 'multi', 50) == centers
+
+
+def test_cluster_contours_follow_label_boundary() -> None:
+    from matplotlib.figure import Figure
+    from matplotlib.colors import ListedColormap
+    labels = np.ones((8, 8), dtype=np.uint16)
+    labels[:, 4:] = 2
+    fig = Figure()
+    axis = fig.subplots()
+    draw_cluster_contours(axis, labels, ListedColormap(['red', 'blue']))
+    assert len(axis.collections) == 4  # Deux labels, liseré noir et contour coloré.
+    for contour in axis.collections:
+        vertices = contour.get_paths()[0].vertices
+        np.testing.assert_allclose(vertices[:, 0], 3.5)
+    fig.clear()

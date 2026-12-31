@@ -18,15 +18,21 @@ La configuration contient trois blocs nommés. `common` regroupe les données, l
 | 4–6 | K-Means, Potts et comparaison interactive |
 | 7–8 | AutoMICE et analyse du drift par organe, optionnels |
 
-La référence saine indiquée par l’utilisateur est **25SSC15**. Une seconde souris distincte est tirée avec une graine fixe parmi les CT des identifiants 23S et 25SSC. Le tirage n’implique aucune connaissance de son état. Une acquisition convertie `*_ct.nii(.gz)` est retenue par souris. Les CT sont lus dans `MyDrive/Segmentation_souris/Data/nifti`.
+La référence saine indiquée par l’utilisateur est **25SSC15**. Une seconde souris distincte est tirée avec une graine fixe parmi les CT des identifiants 25SSC uniquement. Le tirage n’implique aucune connaissance de son état. Une acquisition convertie `*_ct.nii(.gz)` est retenue par souris. Les CT sont lus dans `MyDrive/Segmentation_souris/Data/nifti`.
 
 ## Préparation et extraction communes
 
-Les CT sont rééchantillonnés en RAS à 0,2 mm par interpolation linéaire. Une boîte physique commune **50 × 50 × 130 mm** est centrée sur le champ de chaque CT. Sa taille se règle avec `crop_mm`. Le padding éventuel vaut −1000. L’affine tient compte du crop et du padding. Aucun masque corporel, seuil d’intensité ou traitement morphologique ne sélectionne les points. Vérifier visuellement le centrage, la conservation de la souris et les éventuels restes du support avant extraction.
+Les CT 25SSC sont rééchantillonnés en RAS à 0,2 mm par interpolation linéaire. Le crop commun est défini en indices XYZ, fin exclue, après ce rééchantillonnage.
+
+```python
+CROP = (slice(65, 165), slice(40, 140), slice(50, 350))
+```
+
+Il conserve 100 × 100 × 300 voxels, soit 20 × 20 × 60 mm. Ces bornes ont été choisies par inspection des sept CT locaux 25SSC15 et 25SSC21 à 25SSC26. Le crop cible le corps central pour écarter le berceau latéral et supérieur, les grandes bandes noires et les accessoires proches de la tête. Il exclut des régions périphériques et une partie de la tête. Il ne prétend pas conserver le corps entier ni supprimer tout accessoire interne. Les bornes sont dans `common.crop` et ne sont pas validées pour les 23S. Aucun padding n'est ajouté, et des bornes hors volume provoquent une erreur. L'affine conserve les coordonnées d'origine. Vérifier les trois plans en cellule 2 avant extraction. Aucun masque corporel ou seuil d'intensité ne sélectionne les points.
 
 La grille d’embeddings a un pas configurable de 6 voxels, soit 1,2 mm. Les coupes utiles des trois orientations sont calculées une fois par modèle et souris, par batch. Fenêtre fixe [-300, 500], gris en trois canaux, standardisation ImageNet, padding sans étirement anatomique. Aucune normalisation individuelle des CT ou supplémentaire des embeddings.
 
-Tous les points de la grille du crop sont conservés, y compris les régions sombres et le padding. Le clustering peut regrouper le fond dans un ou plusieurs clusters, sans identification automatique ni garantie de séparation des tissus. Un reste de support participe également au clustering. Cette version utilise un nouveau cache pour éviter de réutiliser les embeddings précédemment masqués.
+Tous les points de la grille du crop sont conservés, y compris les régions sombres. Le clustering peut regrouper le fond dans un ou plusieurs clusters, sans identification automatique ni garantie de séparation des tissus. Un reste de support participe également au clustering. Cette version utilise un nouveau cache pour éviter de réutiliser les embeddings précédemment masqués.
 
 - DINOv3 utilise les patches 16 × 16, avec 384 dimensions par vue.
 - ResNet18 utilise layer4 avant pooling, avec un stride de 32 et 512 dimensions par vue.
@@ -45,7 +51,7 @@ L’échelle s est la médiane des distances au centroïde le plus proche. Les �
 
 L’affichage présente deux lignes et trois plans, initialement au centre du crop. Six sliders déplacent indépendamment les points de coupe. L’opacité permet de voir le CT seul. Les couleurs restent fixes par identifiant de cluster, sans correspondance anatomique garantie entre souris ou méthodes. Les NIfTI sur la grille CT utilisent le plus proche voisin sur tout le crop.
 
-Pour K-Means, l’affichage masque par défaut les composantes 3D à six voisins plus petites que `nombre de voxels du crop / K × display_min_cluster_fraction`. La fraction vaut 0,05, soit 1/20 de la taille moyenne d’un cluster. Avec le crop actuel et K=50, le seuil est 40625 voxels du CT (325 mm³). Chaque composante de chaque label est filtrée séparément, sans ouverture morphologique ni réaffectation des voxels masqués. La case « Filtrer K-Means » permet de voir les labels bruts. Le filtre reste propre à l’affichage, conserve les couleurs et ne modifie aucun résultat sauvegardé. Potts reste affiché brut. Le volume filtré est conservé en mémoire pour éviter de refaire le traitement à chaque mouvement de slider.
+Pour K-Means, l’affichage masque par défaut les composantes 3D à six voisins plus petites que `nombre de voxels du crop / K × display_min_cluster_fraction`. La fraction vaut 0,05, soit 1/20 de la taille moyenne d’un cluster. Avec le crop actuel et K=50, le seuil est 3000 voxels du CT (24 mm³). Chaque composante de chaque label est filtrée séparément, sans ouverture morphologique ni réaffectation des voxels masqués. La case « Filtrer K-Means » permet de voir les labels bruts. Le filtre reste propre à l’affichage, conserve les couleurs et ne modifie aucun résultat sauvegardé. Potts reste affiché brut. Le volume filtré est conservé en mémoire pour éviter de refaire le traitement à chaque mouvement de slider.
 
 ## Analyse anatomique — Drift par organe
 
@@ -68,3 +74,5 @@ Avec les sorties Drive, exécuter 1 puis 4–6 pour reprendre le benchmark, sans
 Lancer `python -m pytest -q` après installation de `requirements-dev.txt`. Les tests couvrent notamment la géométrie, le crop commun, les voisins Potts, l’énergie et la reprise.
 
 L’[ancienne méthode AutoMICE et K-Means](archive/automice_anomaly_detection/README.md) reste archivée. Les données, poids, caches et rapports locaux sont exclus du versionnement.
+
+Le viewer démarre en mode Contours, avec des frontières colorées soulignées de noir sur le CT. Le mode Superposition ajoute le remplissage coloré, et CT seul masque les clusters pour comparer avec l’anatomie.

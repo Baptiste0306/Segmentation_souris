@@ -28,6 +28,18 @@ def filter_small_clusters(labels: np.ndarray, k: int, fraction: float) -> np.nda
     return result
 
 
+def draw_cluster_contours(axis: plt.Axes, labels: np.ndarray, cmap: ListedColormap) -> None:
+    """Trace chaque frontière en couleur avec un liseré noir pour le contraste."""
+    for cluster in np.unique(labels):
+        if cluster == 0:
+            continue
+        region = labels == cluster
+        if region.all():
+            continue
+        axis.contour(region, levels=[.5], colors=['black'], linewidths=2.2)
+        axis.contour(region, levels=[.5], colors=[cmap(int(cluster)-1)], linewidths=1)
+
+
 def view_clusters(cfg: Benchmark) -> widgets.Widget:
     """Affiche les deux souris, avec trois curseurs indépendants par souris."""
     from IPython.display import display
@@ -48,17 +60,20 @@ def view_clusters(cfg: Benchmark) -> widgets.Widget:
         "method": widgets.Dropdown(options=["kmeans", "potts"]),
         "weight": widgets.Dropdown(options=cfg.lambdas),
         "alpha": widgets.FloatSlider(value=.5, min=0, max=1, step=.05, description="Opacité"),
+        "mode": widgets.ToggleButtons(options=["Contours", "Superposition", "CT seul"],
+                                       description="Affichage"),
         "filtering": widgets.Checkbox(value=cfg.display_min_cluster_fraction > 0,
                                        description="Filtrer K-Means"),
     }
-    # Au plus 50 couleurs distinctes, fixes entre les coupes d'un résultat.
-    colors = plt.get_cmap("hsv")(np.linspace(0, 1, max(cfg.clusters), endpoint=False))
+    # Palette catégorielle, avec la même couleur par identifiant dans les trois plans.
+    palette = np.concatenate([plt.get_cmap(name).colors for name in ('tab20', 'tab20b', 'tab20c')])
+    colors = palette[np.arange(max(cfg.clusters)) % len(palette)]
     cmap = ListedColormap(colors)
     # Un seul volume par souris en mémoire. Les sliders ne relancent pas le filtre.
     displayed = {}
 
     def draw(model: str, view: str, k: int, method: str, weight: float, alpha: float,
-             filtering: bool, **positions: int) -> None:
+             filtering: bool, mode: str, **positions: int) -> None:
         fig, axes = plt.subplots(2, 3, figsize=(15, 11))
         for i, mouse in enumerate(mice):
             folder = result_folder(cfg, model, mouse, view, k)
@@ -81,9 +96,12 @@ def view_clusters(cfg: Benchmark) -> widgets.Widget:
                 seg = np.take(labels, index, axis=axis).T
                 ax = axes[i, column]
                 ax.imshow(ct, cmap="gray", origin="lower", vmin=cfg.window[0], vmax=cfg.window[1])
-                overlay = np.ma.masked_where(seg == 0, seg-1)
-                ax.imshow(overlay, cmap=cmap, vmin=-.5, vmax=max(cfg.clusters)-.5,
-                          origin="lower", interpolation="nearest", alpha=alpha)
+                if mode == "Superposition":
+                    overlay = np.ma.masked_where(seg == 0, seg-1)
+                    ax.imshow(overlay, cmap=cmap, vmin=-.5, vmax=max(cfg.clusters)-.5,
+                              origin="lower", interpolation="nearest", alpha=alpha)
+                if mode != "CT seul":
+                    draw_cluster_contours(ax, seg, cmap)
                 ax.set_title(f"{mouse} · {('Axial', 'Sagittal', 'Coronal')[column]} · coupe {index}")
                 ax.set_aspect("equal")
         suffix = " · petites composantes masquées" if filtering and method == "kmeans" else ""
@@ -93,7 +111,8 @@ def view_clusters(cfg: Benchmark) -> widgets.Widget:
         plt.close(fig)
 
     output = widgets.interactive_output(draw, {**controls, **sliders})
-    viewer = widgets.VBox([widgets.HBox(list(controls.values())[:3]),
-                           widgets.HBox(list(controls.values())[3:]), *sliders.values(), output])
+    viewer = widgets.VBox([widgets.HBox([controls[key] for key in ('model', 'view', 'k')]),
+                           widgets.HBox([controls[key] for key in ('method', 'weight', 'filtering')]),
+                           widgets.HBox([controls['mode'], controls['alpha']]), *sliders.values(), output])
     display(viewer)
     return viewer

@@ -16,7 +16,7 @@ from src.study import Study
 
 
 class Benchmark(Study):
-    crop_mm: tuple[float, float, float]
+    crop: tuple[tuple[int, int], tuple[int, int], tuple[int, int]]
     healthy: str
     other: str | None
     seed: int
@@ -32,9 +32,9 @@ class Benchmark(Study):
     @property
     def run(self) -> Path:
         # Les paramètres du clustering ne doivent pas invalider les embeddings.
-        names = {"input_dir", "healthy", "other", "seed", "spacing_mm", "window", "step", "revision", "crop_mm"}
+        names = {"input_dir", "healthy", "other", "seed", "spacing_mm", "window", "step", "revision", "crop"}
         settings = self.model_dump_json(include=names)
-        return self.output / sha256(("benchmark_full_crop_v2" + settings).encode()).hexdigest()[:16]
+        return self.output / sha256(("benchmark_25ssc_crop_v3" + settings).encode()).hexdigest()[:16]
 
 
 def load_benchmark(path: str = "configs/segmentation_benchmark.yaml") -> Benchmark:
@@ -53,8 +53,10 @@ def load_benchmark(path: str = "configs/segmentation_benchmark.yaml") -> Benchma
             raise ValueError(f"Paramètres présents dans plusieurs blocs : {sorted(duplicates)}")
         parameters.update(block)
     cfg = Benchmark.model_validate(parameters)
-    if min(cfg.clusters) < 2 or min(cfg.lambdas) < 0 or min(cfg.crop_mm) <= 0:
+    if min(cfg.clusters) < 2 or min(cfg.lambdas) < 0:
         raise ValueError("K >= 2 et lambda >= 0 requis.")
+    if any(start < 0 or stop <= start for start, stop in cfg.crop):
+        raise ValueError("Chaque borne de crop doit vérifier 0 <= début < fin.")
     return cfg
 
 
@@ -62,7 +64,7 @@ def choose_mice(cfg: Benchmark) -> list[ScanSpec]:
     """Une acquisition CT par identifiant, avec priorité aux noms convertis."""
     candidates = {}
     for path in list_scans(cfg.input_dir):
-        match = re.match(r"((?:23S|25SSC)\d+)_.*ct\.nii(?:\.gz)?$", path.name, re.I)
+        match = re.match(r"(25SSC\d+)_.*ct\.nii(?:\.gz)?$", path.name, re.I)
         if match:
             candidates.setdefault(match[1].upper(), path)
     if cfg.healthy not in candidates:
@@ -73,7 +75,7 @@ def choose_mice(cfg: Benchmark) -> list[ScanSpec]:
     other = cfg.other or random.Random(cfg.seed).choice(others)
     if other not in others:
         raise ValueError("L'autre souris doit exister et différer de la souris saine.")
-    return [ScanSpec(mouse=m, group="25SSC" if m.startswith("25SSC") else "23S",
+    return [ScanSpec(mouse=m, group="25SSC",
                      path=candidates[m]) for m in (cfg.healthy, other)]
 
 
@@ -89,7 +91,7 @@ def prepare_pair(cfg: Benchmark) -> Path:
         if stamp.exists() and json.loads(stamp.read_text()) != signature:
             raise ValueError("Le CT a changé. Choisir un nouveau output pour recalculer les résultats.")
         if not stamp.exists():
-            prepare_scan(scan, cache, cfg.spacing_mm, cfg.crop_mm)
+            prepare_scan(scan, cache, cfg.spacing_mm, cfg.crop)
             stamp.write_text(json.dumps(signature))
         print(scan.mouse, scan.path)
     (cache / "mice.json").write_text(json.dumps([s.mouse for s in scans]))

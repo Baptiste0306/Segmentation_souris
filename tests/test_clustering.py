@@ -19,6 +19,7 @@ def test_selection(tmp_path: Path) -> None:
     first = choose_mice(cfg)
     assert first[0].mouse == "25SSC15"
     assert first[1].mouse != first[0].mouse
+    assert all(s.mouse.startswith('25SSC') for s in first)
     assert [s.path for s in first] == [s.path for s in choose_mice(cfg)]
 
 
