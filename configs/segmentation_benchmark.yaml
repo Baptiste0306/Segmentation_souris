@@ -15,8 +15,8 @@ common:
 
 # Segmentation non supervisée par K-Means et Potts, sans AutoMICE.
 clustering:
-  views: [axial, sagittal, coronal, multi]
-  clusters: [5, 10, 20, 50]
+  views: [multi]
+  clusters: [10, 20, 50]
   kmeans_batch: 2048
   kmeans_iterations: 20  # Passages complets sur tous les embeddings.
   lambdas: [0.5, 1.0, 2.0]
