@@ -4,7 +4,6 @@ from pathlib import Path
 from typing import Literal
 
 from pydantic import Field, PositiveInt, model_validator
-import yaml
 
 from src.config import Settings, load_config
 
@@ -25,14 +24,9 @@ class Analysis(Settings):
 
 
 class Study(Settings):
-    count: int = Field(ge=1, le=20)
     input_dir: Path
     output: Path
-    work: Path
-    url: str
     spacing_mm: float = Field(gt=0)
-    body_threshold: float
-    body_opening_mm: float = Field(gt=0)
     opening_mm: float = Field(ge=0)
     erosion_mm: float = Field(gt=0)
     min_mm3: dict[str, float]
@@ -52,10 +46,6 @@ class Study(Settings):
 
     @property
     def run(self) -> Path:
-        settings = self.model_dump_json(exclude={"analysis", "batch", "work", "output"})
+        settings = self.model_dump_json(exclude={"analysis", "batch", "output"})
         key = settings + MODEL + load_config().model_dump_json()
         return self.output / sha256(key.encode()).hexdigest()[:16]
-
-
-def load_study(path: str = "configs/dino.yaml") -> Study:
-    return Study.model_validate(yaml.safe_load(Path(path).read_text(encoding="utf-8")))

@@ -1,0 +1,45 @@
+# Données, préparation et embeddings partagés par les deux parcours.
+common:
+  input_dir: /content/drive/MyDrive/Segmentation_souris/Data/nifti
+  output: /content/drive/MyDrive/Segmentation_souris/segmentation_benchmark
+  healthy: 25SSC15
+  other: null  # Tirage reproductible d'une autre souris.
+  seed: 42
+  spacing_mm: 0.2
+  crop_mm: [50, 50, 130]
+  window: [-300, 500]
+  step: 6  # Pas de grille, en voxels rééchantillonnés.
+  batch: 8  # Coupes par batch GPU.
+  models: [dinov3, resnet18]
+  revision: 114c1379950215c8b35dfcd4e90a5c251dde0d32
+
+# Segmentation non supervisée par K-Means et Potts, sans AutoMICE.
+clustering:
+  views: [axial, sagittal, coronal, multi]
+  clusters: [5, 10, 20, 50]
+  kmeans_batch: 2048
+  kmeans_iterations: 20  # Passages complets sur tous les embeddings.
+  lambdas: [0.5, 1.0, 2.0]
+  potts_iterations: 20
+  display_min_cluster_fraction: 0.05  # Affichage K-Means, 1/20 du volume moyen par cluster.
+
+# Analyse du drift par organe, avec segmentation AutoMICE optionnelle.
+anatomical_analysis:
+  opening_mm: 0.4
+  erosion_mm: 0.6
+  min_mm3:
+    bladder: 1
+    lung: 2
+    heart: 2
+    liver: 5
+    intestine: 1
+    kidney: 2
+    spleen: 1
+  analysis:
+    view: multi
+    seed: 42
+    samples: 1000
+    minimum: 10
+    display_limit: 500
+    pair: [25SSC15, 25SSC23]  # Remplacée par les deux souris sélectionnées.
+    mask: opened

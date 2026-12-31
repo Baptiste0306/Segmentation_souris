@@ -2,16 +2,16 @@ from pathlib import Path
 from types import SimpleNamespace
 import json
 
-import nibabel as nib
 import numpy as np
 import pytest
 import torch
 
-from src.anatomy import clean_masks, label_table
-from src.dino import encode_plane, extract_mouse
+from src.anatomy import clean_masks
+from src.dino import encode_plane
 from src.plots import boxplots, heatmap, pca_figure
 from src.statistics import analyze, compare, sample_groups
-from src.study import load_study
+from src.benchmark_data import load_benchmark
+from src.study import Study
 
 
 class PatchIndex(torch.nn.Module):
@@ -31,7 +31,7 @@ class PatchIndex(torch.nn.Module):
 
 
 def test_alignment() -> None:
-    cfg = load_study()
+    cfg = load_benchmark()
     cfg.batch = 1
     model = PatchIndex()
     volume = np.zeros((29, 46, 63))
@@ -42,11 +42,8 @@ def test_alignment() -> None:
     assert model.seen == 7
 
 
-def test_masks(tmp_path: Path) -> None:
-    cfg = load_study()
-    path = tmp_path / "Organ1.cls"
-    path.write_text("ClassNames=Bone|Kidneys|Liver\nClassIndices=1|3|4")
-    assert label_table(path)[[1, 3, 4]].tolist() == [0, 6, 4]
+def test_masks() -> None:
+    cfg = load_benchmark()
     labels = np.zeros((40, 40, 40), np.uint8)
     labels[3:20, 3:20, 3:20] = 4
     labels[27:34, 27:34, 27:34] = 4
@@ -66,19 +63,12 @@ def test_ratio() -> None:
 
 
 def test_cached_analysis(tmp_path: Path) -> None:
-    cfg = load_study()
+    cfg = load_benchmark()
+    cfg = Study.model_validate({k: v for k, v in cfg.model_dump().items() if k in Study.model_fields})
+    cfg.analysis.pair = ("M01", "23S1")
     cfg.output = tmp_path
     cfg.run.mkdir()
     mouse = "M01"
-    affine = np.diag([.2, .2, .2, 1])
-    for suffix in ("", "_body", "_opened", "_eroded", "_border"):
-        nib.save(nib.Nifti1Image(np.ones((32, 32, 32), np.uint8), affine), tmp_path / f"{mouse}{suffix}.nii.gz")
-    (tmp_path / "M01.json").write_text(json.dumps(dict(group="Rosenhain", affine=affine.tolist())))
-    extract_mouse(tmp_path, mouse, PatchIndex(), cfg)
-    with np.load(cfg.run / "M01.npz") as data:
-        assert data["multi"].shape == (216, 1152)
-        np.testing.assert_allclose(data["mm"], data["xyz"] * .2)
-        np.testing.assert_array_equal(data["multi"][:, 384:768], data["sagittal"])
     names = ["M01", "M02", "23S1", "23S2"]
     rng = np.random.default_rng(42)
     for i, name in enumerate(names):

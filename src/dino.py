@@ -1,13 +1,9 @@
 """Une inférence par coupe utile. Chaque point lit son patch dans les trois plans."""
-import json
-from pathlib import Path
-from time import perf_counter
 
-import nibabel as nib
 import numpy as np
 import torch
 
-from src.study import MASKS, MODEL, Study, VIEWS
+from src.study import MODEL, Study
 
 PATCH = 16
 
@@ -22,10 +18,11 @@ def load_dino(cfg: Study) -> torch.nn.Module:
     return model.eval().requires_grad_(False).cuda()
 
 
-def body_grid(body: np.ndarray, step: int) -> np.ndarray:
-    start = ((np.array(body.shape) - 1) % step) // 2
-    slices = tuple(slice(int(i), None, step) for i in start)
-    points = np.argwhere(body[slices]) * step + start
+def volume_grid(shape: tuple[int, ...], step: int) -> np.ndarray:
+    """Échantillonne tout le crop, y compris les zones sombres et le padding."""
+    start = ((np.array(shape) - 1) % step) // 2
+    axes = [np.arange(int(i), n, step) for i, n in zip(start, shape)]
+    points = np.stack(np.meshgrid(*axes, indexing="ij"), axis=-1).reshape(-1, 3)
     if not len(points):
         raise ValueError("Grille vide, réduire le pas.")
     return points
@@ -36,13 +33,14 @@ def encode_plane(volume: np.ndarray, xyz: np.ndarray, axis: int,
                  model: torch.nn.Module, cfg: Study) -> np.ndarray:
     """Lignes et colonnes suivent les axes restants en ordre inverse."""
     device = next(model.parameters()).device
+    stride = getattr(model.config, 'patch_size', PATCH)
     stack = np.moveaxis(volume, axis, 0).transpose(0, 2, 1)
     rows, cols = np.delete(xyz, axis, axis=1).T[::-1]
-    dh, dw = (-np.array(stack.shape[1:])) % PATCH
-    width = (stack.shape[2] + dw) // PATCH
-    patches = ((rows + dh // 2) // PATCH) * width + (cols + dw // 2) // PATCH
+    dh, dw = (-np.array(stack.shape[1:])) % stride
+    width = (stack.shape[2] + dw) // stride
+    patches = ((rows + dh // 2) // stride) * width + (cols + dw // 2) // stride
     levels = np.unique(xyz[:, axis])
-    output = np.empty((len(xyz), 384), dtype=np.float16)
+    output = np.empty((len(xyz), getattr(model.config, 'hidden_size', 384)), dtype=np.float16)
     mean = torch.tensor([.485, .456, .406], device=device)[:, None, None]
     std = torch.tensor([.229, .224, .225], device=device)[:, None, None]
     lo, hi = cfg.window
@@ -60,52 +58,3 @@ def encode_plane(volume: np.ndarray, xyz: np.ndarray, axis: int,
     if not np.isfinite(output).all():
         raise ValueError("Embeddings non finis.")
     return output
-
-
-def extract_mouse(cache: Path, mouse: str, model: torch.nn.Module, cfg: Study) -> dict:
-    meta = json.loads((cache / f"{mouse}.json").read_text())
-    volume = nib.load(cache / f"{mouse}.nii.gz").get_fdata(dtype=np.float32)
-    body = np.asarray(nib.load(cache / f"{mouse}_body.nii.gz").dataobj) > 0
-    volume[~body] = cfg.window[0]
-    xyz = body_grid(body, cfg.step)
-    labels = {kind: np.asarray(nib.load(cache / f"{mouse}_{kind}.nii.gz").dataobj)[tuple(xyz.T)]
-              for kind in MASKS}
-    gpu = next(model.parameters()).is_cuda
-    if gpu:
-        torch.cuda.synchronize()
-        torch.cuda.reset_peak_memory_stats()
-    start = perf_counter()
-    views = {name: encode_plane(volume, xyz, axis, model, cfg)
-             for name, axis in zip(VIEWS, (2, 0, 1))}
-    if gpu:
-        torch.cuda.synchronize()
-    metrics = dict(mouse=mouse, points=len(xyz), seconds=perf_counter() - start,
-                   slices=sum(len(np.unique(a)) for a in xyz.T),
-                   gpu=torch.cuda.get_device_name() if gpu else None,
-                   peak_MiB=torch.cuda.max_memory_allocated() / 2**20 if gpu else None)
-    target = cfg.run / f"{mouse}.npz"
-    temp = target.with_suffix(".tmp.npz")
-    np.savez(temp, mouse=mouse, scanner=meta["group"], xyz=xyz, affine=meta["affine"],
-             mm=nib.affines.apply_affine(np.array(meta["affine"]), xyz),
-             metadata=json.dumps(meta), benchmark=json.dumps(metrics), **labels, **views,
-             multi=np.concatenate(list(views.values()), axis=1))
-    temp.replace(target)
-    return metrics
-
-
-def extract(cache: Path, cfg: Study, benchmark: bool = False) -> None:
-    mice = json.loads((cache / "mice.json").read_text())
-    cfg.run.mkdir(exist_ok=True, parents=True)
-    (cfg.run / "settings.json").write_text(cfg.model_dump_json(indent=2))
-    model = None
-    for mouse in mice[:1] if benchmark else mice:
-        path = cfg.run / f"{mouse}.npz"
-        if path.exists():
-            with np.load(path) as data:
-                print("Cache", json.loads(str(data["benchmark"])))
-            continue
-        if model is None:
-            model = load_dino(cfg)
-        print(extract_mouse(cache, mouse, model, cfg))
-    if not benchmark:
-        (cfg.run / "mice.json").write_text(json.dumps(mice))

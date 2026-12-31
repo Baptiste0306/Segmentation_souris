@@ -1,40 +1,70 @@
-# DINOv3 sur micro-CT de souris
+# Segmentation non supervisée sur micro-CT de souris
 
-**Question** — À organe égal, les embeddings varient-ils davantage entre Rosenhain et 23S qu'entre deux animaux du même scanner ? L'étude est descriptive. Aucun apprentissage ni score tumoral.
+Le [notebook Colab](notebooks/segmentation_benchmark.ipynb) compare ResNet18 et DINOv3 gelés sur deux souris. Toute la logique se trouve dans `src/`.
 
-## Exécution Colab
+## Exécution
 
-1. Rendre cette version accessible au clone dans [le notebook unique](notebooks/dinov3.ipynb). Activer un GPU. Demander l'accès aux [poids DINOv3 ViT-S/16](https://huggingface.co/facebook/dinov3-vits16-pretrain-lvd1689m) et autoriser le secret Colab `HF_TOKEN` en lecture. Python 3.13, dépendances dans [requirements.txt](requirements.txt).
-2. Monter Drive avec la première cellule. Adapter [dino.yaml](configs/dino.yaml) puis recharger la configuration. Les options de segmentation restent dans [default.yaml](configs/default.yaml). Déposer les CT dans `MyDrive/Segmentation_souris/Data/nifti`. Sélection par numéro de souris puis premier chemin FDG de forme `23S1_20231106_FDG_ct.nii.gz` ou `.nii`. La valeur de `count` s'applique à chaque cohorte, par défaut cinq.
-3. Étape 2 — Télécharger [NACT Rosenhain](https://springernature.figshare.com/ndownloader/files/12981293) dans /content/rosenhain, conserver le premier CT140 par identifiant et ses fichiers Bed et Organ1. Prévoir au moins 10 Go temporaires. Aucun scanner Rosenhain sur Drive. [AutoMICE](https://github.com/namijiang/AutoMICE) segmente les 23S dans leur orientation native avec son preprocessing à 0,2 mm et sa fenêtre fixe. Ses masques sont conservés sur Drive. Voir [licence et attribution](LICENSE-AutoMICE).
-4. Étape 3 — Parcourir les souris, les trois masques et les trois plans. Vérifier le support, le centrage, les limites des organes et les petits volumes. Suspendre l'exécution si la projection est incorrecte.
-5. Étapes 4 et 5 — Le benchmark traite la première souris et conserve le résultat. Temps synchronisé des trois vues, transferts inclus, hors chargement du modèle et écriture. Pic GPU alloué en Mio. Une relance avec cache affiche le temps enregistré. Les fichiers NPZ terminés sont réutilisés par souris.
-6. Étape 6 — Choisir dans `cfg.analysis` la vue, les deux souris, le masque PCA et les limites. **Pour réanalyser, exécuter uniquement 1 et 6** après extraction complète. Les CSV des effectifs et ratios et les réglages sont écrits par vue dans le répertoire affiché sous `MyDrive/Segmentation_souris/dinov3`. Une nouvelle analyse de la même vue remplace ses tableaux.
+Utiliser un GPU Colab et rendre cette version du dépôt accessible au clone. Les dépendances sont dans [requirements.txt](requirements.txt), compatibles Python 3.13. Pour DINOv3, obtenir l’accès aux [poids ViT-S/16](https://huggingface.co/facebook/dinov3-vits16-pretrain-lvd1689m) et autoriser le secret Colab `HF_TOKEN`.
 
-Le cache distingue les paramètres de préparation et d'extraction, hors taille du batch. Si les fichiers source changent sous le même nom, changer les répertoires de travail et de sortie pour éviter un cache périmé.
+Les paramètres sont centralisés dans [segmentation_benchmark.yaml](configs/segmentation_benchmark.yaml). Les réglages propres à AutoMICE restent dans [default.yaml](configs/default.yaml).
 
-## De la souris au patch
+La configuration contient trois blocs nommés. `common` regroupe les données, le crop et l’extraction des embeddings. `clustering` contient les réglages de segmentation non supervisée K-Means et Potts. `anatomical_analysis` contient le nettoyage des masques d’organes et les réglages du drift anatomique. Le chargement rassemble ces blocs sans modifier les valeurs ni les caches d’embeddings.
 
-- [Préparation du rapport](src/domain_shift.py) réutilisée sur tout le corps. Grille RAS isotrope à 0,2 mm, interpolation linéaire du CT et plus proche voisin des labels. Exclusion du support via Bed ou structures fixes sur plus de 85 % de Z, ouverture à 1,2 mm, composante principale et remplissage axial. **Une boîte englobante par souris**, contrôlée contre les [dix bornes du rapport](configs/body_crops.json) en indices XYZ après rééchantillonnage, fin exclue. Les organes ne déterminent jamais le crop. L'extérieur du corps prend la borne basse de la fenêtre.
-- [Masques](src/anatomy.py) harmonisés par nom dans Organ1.cls, car la numérotation varie. Ordre AutoMICE de 1 à 7 — vessie, poumons, cœur, foie, intestin, reins, rate. Autres classes à zéro. Ouverture sphérique 3D de 0,4 mm, suppression des composantes à six voisins sous les seuils en mm³, érosion de 0,6 mm. Contour interne = ouvert moins érodé. Les seuils sont des valeurs de départ à contrôler.
-- [Extraction](src/dino.py) sur une grille centrée de pas 6 voxels (1,2 mm). Coupes complètes, padding symétrique à un multiple de 16, aucun étirement. Fenêtre fixe [−300, 500] du rapport, gris répliqué et standardisation RGB ImageNet. Aucune mise à l'échelle individuelle. ViT-S/16 gelé en mode évaluation, calcul mixte GPU. Chaque coupe utile est calculée une fois. Lecture du patch contenant le point après padding, sans CLS ni registres. Un patch couvre 3,2 × 3,2 mm et plusieurs points peuvent le partager.
-- Chaque NPZ contient les vues FP16 `axial`, `sagittal`, `coronal` (384 chacune), `multi` dans cet ordre (1 152), identifiant, scanner, XYZ recadrés, affine, coordonnées physiques en mm et trois colonnes de labels `opened`, `eroded`, `border`. Même index de ligne pour tous les tableaux. Les mm sont propres au scanner de la souris, sans recalage interindividuel.
+| Partie | Contenu |
+|---|---|
+| 1 | Installation, montage de Drive et configuration |
+| 2 | Préparation commune et contrôle des crops |
+| 3 | Extraction des embeddings et mesures GPU |
+| 4–6 | K-Means, Potts et comparaison interactive |
+| 7–8 | AutoMICE et analyse du drift par organe, optionnels |
 
-## Comment interpréter les comparaisons
+La référence saine indiquée par l’utilisateur est **25SSC15**. Une seconde souris distincte est tirée avec une graine fixe parmi les CT des identifiants 23S et 25SSC. Le tirage n’implique aucune connaissance de son état. Une acquisition convertie `*_ct.nii(.gz)` est retenue par souris. Les CT sont lus dans `MyDrive/Segmentation_souris/Data/nifti`.
 
-[Statistiques](src/statistics.py) dans toutes les dimensions de la vue choisie. Pour deux groupes A et B de moyennes arithmétiques cA et cB, le rapport vaut
+## Préparation et extraction communes
 
-**R = d(cA, cB) / ((moyenne d(A, cA) + moyenne d(B, cB)) / 2)**.
+Les CT sont rééchantillonnés en RAS à 0,2 mm par interpolation linéaire. Une boîte physique commune **50 × 50 × 130 mm** est centrée sur le champ de chaque CT. Sa taille se règle avec `crop_mm`. Le padding éventuel vaut −1000. L’affine tient compte du crop et du padding. Aucun masque corporel, seuil d’intensité ou traitement morphologique ne sélectionne les points. Vérifier visuellement le centrage, la conservation de la souris et les éventuels restes du support avant extraction.
 
-Une dispersion nulle produit NaN. Distances euclidienne, 1 − cosinus et euclidienne divisant chaque différence de coordonnée par son écart-type sur l'échantillon équilibré du masque étudié (dimensions constantes neutralisées). Échelle commune aux paires d'une analyse, recalculée par type de masque.
+La grille d’embeddings a un pas configurable de 6 voxels, soit 1,2 mm. Les coupes utiles des trois orientations sont calculées une fois par modèle et souris, par batch. Fenêtre fixe [-300, 500], gris en trois canaux, standardisation ImageNet, padding sans étirement anatomique. Aucune normalisation individuelle des CT ou supplémentaire des embeddings.
 
-- Tirage reproductible sans remise, même nombre par couple souris-organe admissible pour un masque, limité par la plus petite strate et `samples`. Les strates sous `minimum` figurent avec zéro utilisé dans les effectifs. Les comparaisons entre organes restent internes à une souris. À organe identique, distinguer les paires intra-scanner et inter-scanners.
-- `body` compare le corps entier, y compris les points sans organe, à effectif égal par souris. `organs` regroupe à poids égal les organes ouverts présents chez toutes les souris. Comparer les contours et intérieurs sur les mêmes paires disponibles. Les points ouverts incluent les deux.
-- [Graphiques](src/plots.py) interactifs. PCA commune aux groupes sélectionnés avant limitation à 500 points par souris et organe. Variance expliquée sur les axes. Ellipsoïdes à un écart-type dans la projection, sans interprétation en intervalle de confiance. Cartes de chaleur et boîtes à moustaches calculées avant PCA. Choisir `same_mouse` pour la matrice entre organes.
-- Une hausse systématique de R inter-scanners face aux deux groupes intra-scanner, y compris dans les intérieurs, fragiliserait le transfert. Un écart limité aux contours suggérerait de contrôler les annotations et la résolution. Un écart global disparu sur les organes communs suggérerait un effet du champ couvert. Examiner les deux scanners séparément dans les CSV et confronter les vues avant de conclure.
+Tous les points de la grille du crop sont conservés, y compris les régions sombres et le padding. Le clustering peut regrouper le fond dans un ou plusieurs clusters, sans identification automatique ni garantie de séparation des tissus. Un reste de support participe également au clustering. Cette version utilise un nouveau cache pour éviter de réutiliser les embeddings précédemment masqués.
 
-**Limites** — Cinq animaux par cohorte, paires dépendantes, différences de posture, de champ, de bruit et de protocole. Les orientations Analyze sont inférées. Le masque corporel peut perdre du tissu fin. Les annotations Rosenhain et les prédictions AutoMICE peuvent avoir des biais différents. Un point intérieur peut encore voir une frontière. Une faible séparation des barycentres ne prouve ni équivalence des distributions ni sensibilité tumorale.
+- DINOv3 utilise les patches 16 × 16, avec 384 dimensions par vue.
+- ResNet18 utilise layer4 avant pooling, avec un stride de 32 et 512 dimensions par vue.
+- Chaque point lit la cellule correspondante de la carte spatiale. Les champs récepteurs des modèles diffèrent et plusieurs points voisins peuvent partager un embedding.
+- Les trois vues et leur concaténation sont sauvegardées en FP16 avec XYZ, coordonnées physiques et affine. Les temps synchronisés et pics mémoire GPU sont inclus dans chaque NPZ.
 
-## Vérification et historique
+## Segmentation non supervisée — K-Means et Potts
 
-Lancer `python -m pytest -q` après installation de `requirements-dev.txt`. Les tests couvrent notamment la géométrie des vues, les masques, la reprise de l'analyse et les graphiques. [Archive AutoMICE et K-Means](archive/automice_anomaly_detection/README.md). Les sorties locales de reports/ sont ignorées par Git.
+Clustering indépendant pour chaque souris, modèle et représentation (axiale, sagittale, coronale, concaténée). MiniBatchKMeans utilise K = [5, 10, 20, 50] et tous les embeddings du crop, fond inclus. Chaque passage mélange les points puis les parcourt une fois par petits lots avec `partial_fit`, en conservant les mêmes centroïdes. `kmeans_batch` règle la taille des lots et `kmeans_iterations` le nombre de passages complets, fixé à 20 actuellement. Le dernier lot est fusionné avec le précédent s'il contient moins de K points. Une affectation finale donne les labels de tous les points. Centroïdes et labels initiaux sont sauvegardés. Les anciens résultats ajustés sur un sous-échantillon utilisent un cache distinct, et les embeddings existants restent réutilisables.
+
+Potts conserve les centroïdes et minimise approximativement par ICM rouge-noir l’énergie suivante.
+
+**E = somme des distances euclidiennes au carré / s + λ × nombre d’arêtes discordantes**
+
+L’échelle s est la médiane des distances au centroïde le plus proche. Les λ par défaut sont [0, 0.1, 0.5, 1, 2]. Les six voisins sont ceux de la grille à 1,2 mm. Aucun lien ne traverse un point exclu. Il s’agit d’un minimum local, dépendant de l’initialisation. L’énergie par passe et les durées sont enregistrées.
+
+L’affichage présente deux lignes et trois plans, initialement au centre du crop. Six sliders déplacent indépendamment les points de coupe. L’opacité permet de voir le CT seul. Les couleurs restent fixes par identifiant de cluster, sans correspondance anatomique garantie entre souris ou méthodes. Les NIfTI sur la grille CT utilisent le plus proche voisin sur tout le crop.
+
+Pour K-Means, l’affichage masque par défaut les composantes 3D à six voisins plus petites que `nombre de voxels du crop / K × display_min_cluster_fraction`. La fraction vaut 0,05, soit 1/20 de la taille moyenne d’un cluster. Avec le crop actuel et K=50, le seuil est 40625 voxels du CT (325 mm³). Chaque composante de chaque label est filtrée séparément, sans ouverture morphologique ni réaffectation des voxels masqués. La case « Filtrer K-Means » permet de voir les labels bruts. Le filtre reste propre à l’affichage, conserve les couleurs et ne modifie aucun résultat sauvegardé. Potts reste affiché brut. Le volume filtré est conservé en mémoire pour éviter de refaire le traitement à chaque mouvement de slider.
+
+## Analyse anatomique — Drift par organe
+
+AutoMICE segmente les deux CT natifs avec son preprocessing historique. Les labels sont projetés sur les CT communs au plus proche voisin. Les masques ouverts, érodés et contours sont contrôlables dans les trois plans. Les seuils morphologiques et volumes minimaux par organe sont configurables. Voir [licence et attribution AutoMICE](LICENSE-AutoMICE).
+
+L’analyse réutilise les embeddings sauvegardés. Elle équilibre les strates souris-organe admissibles et compare les rapports séparation/dispersion dans l’espace complet avec les distances euclidienne, cosinus et euclidienne standardisée. La séparation est la distance entre moyennes. La dispersion est la moyenne des distances des points à leur moyenne, moyennée entre les deux groupes. Une dispersion nulle produit NaN. La standardisation utilise l’écart-type commun de l’échantillon équilibré du masque étudié.
+
+Les PCA interactives sont communes aux groupes comparés, avec variance expliquée et limite de 500 points par organe et souris. Les ellipsoïdes représentent un écart-type dans la projection. Heatmaps et boxplots utilisent les distances avant PCA. Ces comparaisons entre deux animaux sont descriptives et ne constituent pas une estimation populationnelle du décalage entre scanners.
+
+## Reprise et organisation
+
+Avec les sorties Drive, exécuter 1 puis 4–6 pour reprendre le benchmark, sans charger AutoMICE ni les encodeurs. Les paramètres du clustering n’invalident pas les embeddings. Les fichiers d’inférence interrompus sont temporaires. Changer `output` si les CT sources ou le code d’extraction changent. La préparation détecte un changement de taille/date du CT.
+
+- `src/preprocessing/` et `benchmark_data.py` préparent les données et leur géométrie.
+- `dino.py` et `benchmark_features.py` extraient les embeddings.
+- `clustering.py` et `benchmark_viewer.py` exécutent et affichent le benchmark.
+- `benchmark_drift.py`, `anatomy.py`, `statistics.py` et `plots.py` gèrent le parcours anatomique.
+- `model.py`, `inference.py` et `visualization.py` conservent AutoMICE comme outil de segmentation.
+
+Lancer `python -m pytest -q` après installation de `requirements-dev.txt`. Les tests couvrent notamment la géométrie, le crop commun, les voisins Potts, l’énergie et la reprise.
+
+L’[ancienne méthode AutoMICE et K-Means](archive/automice_anomaly_detection/README.md) reste archivée. Les données, poids, caches et rapports locaux sont exclus du versionnement.

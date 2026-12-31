@@ -14,9 +14,11 @@ NAMES = ["Fond", "Vessie", "Poumons", "Cœur", "Foie", "Intestin", "Reins", "Rat
 COLORS = ["#000000", "#e377c2", "#17becf", "#d62728", "#ff7f0e", "#bcbd22", "#2ca02c", "#9467bd"]
 
 
-def view_segmentation(scan_path: str | Path, mask_path: str | Path,
+def view_segmentation(scan_path: str | Path, mask_path: str | Path | None,
                       config: VisualizationConfig) -> widgets.Widget:
-    original, mask = nib.load(str(scan_path)), nib.load(str(mask_path))
+    original = nib.load(str(scan_path))
+    mask = nib.load(str(mask_path)) if mask_path else nib.Nifti1Image(
+        np.zeros(original.shape, dtype=np.uint8), original.affine)
     if original.shape != mask.shape or not np.allclose(original.affine, mask.affine):
         raise ValueError("Le CT et le masque doivent être sur la même grille.")
     # Réorientation RAS pour l'affichage seulement, jamais à l'entrée du modèle.
@@ -41,7 +43,8 @@ def view_segmentation(scan_path: str | Path, mask_path: str | Path,
                         vmin=-0.5, vmax=7.5,
                         origin="lower", aspect=aspect, interpolation="nearest", alpha=config.alpha)
             axis.set(title=title, xlabel=xlabel, ylabel=ylabel)
-        fig.legend(handles=[Patch(color=COLORS[i], label=NAMES[i]) for i in range(1, 8)],
+        if mask_path:
+            fig.legend(handles=[Patch(color=COLORS[i], label=NAMES[i]) for i in range(1, 8)],
                        loc="lower center", ncol=7)
         fig.tight_layout(rect=(0, 0.08, 1, 1))
         plt.show()
