@@ -14,7 +14,7 @@ from src.clustering import result_folder
 
 def filter_small_clusters(labels: np.ndarray, k: int, fraction: float) -> np.ndarray:
     """Masque les petites composantes 3D de chaque label, à six voisins."""
-    minimum = int(np.ceil(labels.size / k * fraction))
+    minimum = int(np.ceil(np.count_nonzero(labels) / k * fraction))
     if minimum <= 1:
         return labels.copy()
     result = np.zeros_like(labels)

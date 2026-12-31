@@ -6,7 +6,7 @@ from src.benchmark_viewer import draw_cluster_contours, filter_small_clusters
 
 
 def test_filters_components_separately_and_preserves_input() -> None:
-    labels = np.zeros((10, 10, 10), dtype=np.uint16)
+    labels = np.full((10, 10, 10), 4, dtype=np.uint16)
     labels[1:4, 1:4, 1:4] = 1  # 27 voxels, conservés.
     labels[8, 8, 8] = 1  # Même label, composante isolée supprimée.
     labels[5:7, 1:3, 1:4] = 2  # 12 voxels, conservés.
@@ -23,7 +23,7 @@ def test_filters_components_separately_and_preserves_input() -> None:
 
 
 def test_filter_keeps_components_at_threshold_in_three_dimensions() -> None:
-    labels = np.zeros((10, 10, 10), dtype=np.uint16)
+    labels = np.ones((10, 10, 10), dtype=np.uint16)
     labels[1, 1, :] = 4  # Dix voxels répartis sur dix coupes.
     result = filter_small_clusters(labels, 5, .05)
     assert (result == 4).sum() == 10

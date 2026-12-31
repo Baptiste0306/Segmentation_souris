@@ -15,7 +15,7 @@ COLORS = ["#000000", "#e377c2", "#17becf", "#d62728", "#ff7f0e", "#bcbd22", "#2c
 
 
 def view_segmentation(scan_path: str | Path, mask_path: str | Path | None,
-                      config: VisualizationConfig) -> widgets.Widget:
+                      config: VisualizationConfig, *, mask_name: str | None = None) -> widgets.Widget:
     original = nib.load(str(scan_path))
     mask = nib.load(str(mask_path)) if mask_path else nib.Nifti1Image(
         np.zeros(original.shape, dtype=np.uint8), original.affine)
@@ -44,7 +44,9 @@ def view_segmentation(scan_path: str | Path, mask_path: str | Path | None,
                         origin="lower", aspect=aspect, interpolation="nearest", alpha=config.alpha)
             axis.set(title=title, xlabel=xlabel, ylabel=ylabel)
         if mask_path:
-            fig.legend(handles=[Patch(color=COLORS[i], label=NAMES[i]) for i in range(1, 8)],
+            handles = [Patch(color=COLORS[1], label=mask_name)] if mask_name else [
+                Patch(color=COLORS[i], label=NAMES[i]) for i in range(1, 8)]
+            fig.legend(handles=handles,
                        loc="lower center", ncol=7)
         fig.tight_layout(rect=(0, 0.08, 1, 1))
         plt.show()

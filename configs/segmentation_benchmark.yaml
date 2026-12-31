@@ -6,7 +6,12 @@ common:
   other: null  # Tirage reproductible d'une autre souris.
   seed: 42
   spacing_mm: 0.2
-  crop: [[65, 165], [40, 140], [50, 350]]  # XYZ RAS après rééchantillonnage, fin exclue. Série 25SSC.
+  body_mask:
+    threshold: -400
+    erosion_iterations: 6  # Érosions à six voisins avant sélection du germe.
+    reconstruction_neighbors: 2  # Voisins déjà inclus requis pour ajouter un voxel.
+    stationary_fraction: 0.85  # Support présent sur plus de 85 % de Z.
+  crop: [[39, 172], [36, 164], [0, 451]]  # Crop commun vérifié sur les sept 25SSC. XYZ RAS, fin exclue.
   window: [-300, 500]
   step: 6  # Pas de grille, en voxels rééchantillonnés.
   batch: 8  # Coupes par batch GPU.

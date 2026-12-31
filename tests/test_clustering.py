@@ -58,6 +58,7 @@ def test_benchmark_resume_and_reprojection(tmp_path: Path) -> None:
     for mouse in ("a", "b"):
         body = np.ones((4, 4, 4), np.uint8)
         nib.save(nib.Nifti1Image(body, affine), cache / f"{mouse}.nii.gz")
+        nib.save(nib.Nifti1Image(body, affine), cache / f"{mouse}_body.nii.gz")
         np.savez(features / f"{mouse}.npz", xyz=xyz, axial=rng.normal(size=(64, 3)))
     benchmark(cfg)
     state = result_folder(cfg, "dinov3", "a", "axial", 2) / "kmeans.npz"
@@ -87,3 +88,19 @@ def test_all_embeddings_participate_each_pass(monkeypatch) -> None:
     assert [len(b) for b in batches] == [4, 5, 4, 5]
     for i in (0, 2):
         np.testing.assert_array_equal(np.sort(np.concatenate(batches[i:i+2])[:, 0]), x[:, 0])
+
+
+def test_saved_labels_are_zero_outside_body(tmp_path: Path) -> None:
+    from src.clustering import save_result
+    cfg = load_benchmark()
+    cfg.step = 1
+    shape = (4, 4, 4)
+    xyz = np.indices(shape).reshape(3, -1).T
+    body = np.zeros(shape, dtype=bool)
+    body[1:3, 1:3, 1:3] = True
+    image = nib.Nifti1Image(np.zeros(shape, np.float32), np.eye(4))
+    path = tmp_path / 'clusters.nii.gz'
+    save_result(path, np.zeros(len(xyz), dtype=int), xyz, image, body, cfg)
+    labels = np.asarray(nib.load(path).dataobj)
+    assert not labels[~body].any()
+    assert (labels[body] == 1).all()

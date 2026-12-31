@@ -18,11 +18,15 @@ def load_dino(cfg: Study) -> torch.nn.Module:
     return model.eval().requires_grad_(False).cuda()
 
 
-def volume_grid(shape: tuple[int, ...], step: int) -> np.ndarray:
-    """Échantillonne tout le crop, y compris les zones sombres et le padding."""
+def volume_grid(shape: tuple[int, ...], step: int, mask: np.ndarray | None = None) -> np.ndarray:
+    """Échantillonne le crop, puis garde les positions du masque s'il est fourni."""
     start = ((np.array(shape) - 1) % step) // 2
     axes = [np.arange(int(i), n, step) for i, n in zip(start, shape)]
     points = np.stack(np.meshgrid(*axes, indexing="ij"), axis=-1).reshape(-1, 3)
+    if mask is not None:
+        if mask.shape != tuple(shape):
+            raise ValueError("La grille et le masque doivent avoir la même forme.")
+        points = points[mask[tuple(points.T)]]
     if not len(points):
         raise ValueError("Grille vide, réduire le pas.")
     return points

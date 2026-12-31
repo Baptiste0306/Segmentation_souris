@@ -1,4 +1,4 @@
-"""Le crop et la grille conservent les zones sombres sans masque corporel."""
+"""Géométrie du crop et sélection des points par le masque corporel."""
 import json
 from pathlib import Path
 
@@ -42,17 +42,27 @@ def test_full_grid_includes_air() -> None:
     assert (volume[tuple(xyz.T)] == 100).any()
 
 
-def test_prepare_without_body_files(tmp_path: Path) -> None:
+def test_prepare_with_body_mask(tmp_path: Path) -> None:
     cfg = load_benchmark()
     cfg.input_dir = tmp_path / 'input'
     cfg.input_dir.mkdir()
     cfg.output = tmp_path / 'output'
-    cfg.crop = ((1, 7), (1, 7), (1, 7))
+    cfg.crop = ((0, 40), (0, 40), (0, 40))
     for mouse in ('25SSC15', '25SSC23'):
-        source = nib.Nifti1Image(np.full((8, 8, 8), -1000, np.float32), np.diag([.2, .2, .2, 1]))
+        data = np.full((40, 40, 40), -1000, np.float32)
+        data[10:30, 10:30, 10:30] = 100
+        source = nib.Nifti1Image(data, np.diag([.2, .2, .2, 1]))
         nib.save(source, cfg.input_dir / f'{mouse}_ct.nii.gz')
     cache = prepare_pair(cfg)
-    assert not list(cache.glob('*_body*'))
+    assert len(list(cache.glob('*_body.nii.gz'))) == 2
     for mouse in json.loads((cache / 'mice.json').read_text()):
-        assert nib.load(cache / f'{mouse}.nii.gz').shape == (6, 6, 6)
+        assert nib.load(cache / f'{mouse}.nii.gz').shape == (40, 40, 40)
     assert prepare_pair(cfg) == cache
+
+
+def test_grid_keeps_dark_tissue_inside_mask() -> None:
+    mask = np.zeros((12, 12, 12), dtype=bool)
+    mask[2:10, 2:10, 2:10] = True
+    points = volume_grid(mask.shape, 2, mask)
+    assert len(points) == 64
+    assert mask[tuple(points.T)].all()

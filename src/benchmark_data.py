@@ -12,10 +12,12 @@ import yaml
 
 from src.data import list_scans
 from src.preprocessing.crop import ScanSpec, prepare_scan
+from src.preprocessing.body import BodyMaskConfig
 from src.study import Study
 
 
 class Benchmark(Study):
+    body_mask: BodyMaskConfig
     crop: tuple[tuple[int, int], tuple[int, int], tuple[int, int]]
     healthy: str
     other: str | None
@@ -32,9 +34,9 @@ class Benchmark(Study):
     @property
     def run(self) -> Path:
         # Les paramètres du clustering ne doivent pas invalider les embeddings.
-        names = {"input_dir", "healthy", "other", "seed", "spacing_mm", "window", "step", "revision", "crop"}
+        names = {"input_dir", "healthy", "other", "seed", "spacing_mm", "window", "step", "revision", "crop", "body_mask"}
         settings = self.model_dump_json(include=names)
-        return self.output / sha256(("benchmark_25ssc_crop_v3" + settings).encode()).hexdigest()[:16]
+        return self.output / sha256(("benchmark_body_mask_v4" + settings).encode()).hexdigest()[:16]
 
 
 def load_benchmark(path: str = "configs/segmentation_benchmark.yaml") -> Benchmark:
@@ -80,7 +82,7 @@ def choose_mice(cfg: Benchmark) -> list[ScanSpec]:
 
 
 def prepare_pair(cfg: Benchmark) -> Path:
-    """Sauvegarde les deux crops communs, sans calcul de masque corporel."""
+    """Sauvegarde les CT et masques corporels dans le même crop commun."""
     scans = choose_mice(cfg)
     cache = cfg.run / "prepared"
     cache.mkdir(parents=True, exist_ok=True)
@@ -91,7 +93,7 @@ def prepare_pair(cfg: Benchmark) -> Path:
         if stamp.exists() and json.loads(stamp.read_text()) != signature:
             raise ValueError("Le CT a changé. Choisir un nouveau output pour recalculer les résultats.")
         if not stamp.exists():
-            prepare_scan(scan, cache, cfg.spacing_mm, cfg.crop)
+            prepare_scan(scan, cache, cfg.spacing_mm, cfg.crop, cfg.body_mask)
             stamp.write_text(json.dumps(signature))
         print(scan.mouse, scan.path)
     (cache / "mice.json").write_text(json.dumps([s.mouse for s in scans]))
@@ -122,7 +124,8 @@ def review_pair(cache: Path, cfg: Benchmark) -> None:
     from IPython.display import display
     from src.config import load_config
     from src.visualization import view_segmentation
-    settings = load_config().visualization.model_copy(update={"hu_window": cfg.window, "alpha": 0})
+    settings = load_config().visualization.model_copy(update={"hu_window": cfg.window, "alpha": .3})
     for mouse in json.loads((cache / "mice.json").read_text()):
         print(mouse)
-        display(view_segmentation(cache / f"{mouse}.nii.gz", None, settings))
+        display(view_segmentation(cache / f"{mouse}.nii.gz", cache / f"{mouse}_body.nii.gz",
+                                  settings, mask_name="Corps retenu pour les embeddings"))

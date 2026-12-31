@@ -36,7 +36,8 @@ def segment_pair(cfg: Benchmark) -> Path:
             segment_scan(scan.path, folder, model, auto, report)
         image = nib.load(cache / f"{scan.mouse}.nii.gz")
         labels = np.asarray(resample_from_to(nib.load(path), image, order=0).dataobj, dtype=np.uint8)
-        for kind, mask in clean_masks(labels, cfg).items():
+        body = np.asarray(nib.load(cache / f"{scan.mouse}_body.nii.gz").dataobj) > 0
+        for kind, mask in clean_masks(np.where(body, labels, 0), cfg).items():
             nib.save(nib.Nifti1Image(mask, image.affine), folder / f"{scan.mouse}_{kind}.nii.gz")
         (folder / f"{scan.mouse}.ready").touch()
     return folder

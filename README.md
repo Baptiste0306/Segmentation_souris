@@ -22,17 +22,19 @@ La référence saine indiquée par l’utilisateur est **25SSC15**. Une seconde 
 
 ## Préparation et extraction communes
 
-Les CT 25SSC sont rééchantillonnés en RAS à 0,2 mm par interpolation linéaire. Le crop commun est défini en indices XYZ, fin exclue, après ce rééchantillonnage.
+Les CT 25SSC sont rééchantillonnés en RAS à 0,2 mm par interpolation linéaire. Le masque corporel est calculé sur le champ complet avant le crop. Les réglages sont dans `common.body_mask`.
 
-```python
-CROP = (slice(65, 165), slice(40, 140), slice(50, 350))
-```
+1. Le seuil -400 initialise les tissus candidats. Les positions XY présentes sur plus de 85 % de Z sont retirées comme support fixe.
+2. Six érosions à six voisins séparent les structures fines. Seule la plus grande composante érodée sert de germe. Aucun filtrage par volume minimal n’est appliqué avant cette érosion.
+3. La reconstruction ajoute les voxels candidats ayant au moins **deux voisins directs déjà inclus**, parmi les six voisins 3D. Les ajouts sont simultanés et répétés jusqu’à stabilité. Il n’y a ni dilatation classique ni watershed.
+4. Les trous sont remplis dans chaque coupe axiale pour réintégrer les zones sombres enfermées dans le corps. Ce remplissage ne garantit pas de récupérer les cavités ouvertes vers l'extérieur.
+5. Le crop commun, défini par `common.crop` en indices XYZ après rééchantillonnage, englobe les masques inspectés avec une petite marge. Il ne crée aucun padding. Une erreur signale si les bornes coupent le masque d'un nouveau CT.
 
-Il conserve 100 × 100 × 300 voxels, soit 20 × 20 × 60 mm. Ces bornes ont été choisies par inspection des sept CT locaux 25SSC15 et 25SSC21 à 25SSC26. Le crop cible le corps central pour écarter le berceau latéral et supérieur, les grandes bandes noires et les accessoires proches de la tête. Il exclut des régions périphériques et une partie de la tête. Il ne prétend pas conserver le corps entier ni supprimer tout accessoire interne. Les bornes sont dans `common.crop` et ne sont pas validées pour les 23S. Aucun padding n'est ajouté, et des bornes hors volume provoquent une erreur. L'affine conserve les coordonnées d'origine. Vérifier les trois plans en cellule 2 avant extraction. Aucun masque corporel ou seuil d'intensité ne sélectionne les points.
+**Validation visuelle avant extraction** — La cellule 2 superpose le masque au CT dans les trois plans. Contrôler le support, la tête, les extrémités et les zones sombres internes. La méthode est heuristique et peut perdre du tissu fin ou conserver des fragments de support. Le CT sauvegardé garde ses intensités. L'affine et le masque restent sur la même grille.
 
 La grille d’embeddings a un pas configurable de 6 voxels, soit 1,2 mm. Les coupes utiles des trois orientations sont calculées une fois par modèle et souris, par batch. Fenêtre fixe [-300, 500], gris en trois canaux, standardisation ImageNet, padding sans étirement anatomique. Aucune normalisation individuelle des CT ou supplémentaire des embeddings.
 
-Tous les points de la grille du crop sont conservés, y compris les régions sombres. Le clustering peut regrouper le fond dans un ou plusieurs clusters, sans identification automatique ni garantie de séparation des tissus. Un reste de support participe également au clustering. Cette version utilise un nouveau cache pour éviter de réutiliser les embeddings précédemment masqués.
+Seuls les points de grille inclus dans le masque corporel sont extraits et clusterisés. Les zones sombres internes sont conservées lorsqu'elles appartiennent au masque. Le support hors masque prend la valeur d'air -1000 dans les coupes d'entrée pour ne pas influencer le contexte des embeddings. Les masques corporels sont sauvegardés avec les CT. Le nouveau cache distingue ce preprocessing des anciens crops rectangulaires.
 
 - DINOv3 utilise les patches 16 × 16, avec 384 dimensions par vue.
 - ResNet18 utilise layer4 avant pooling, avec un stride de 32 et 512 dimensions par vue.
@@ -41,7 +43,7 @@ Tous les points de la grille du crop sont conservés, y compris les régions som
 
 ## Segmentation non supervisée — K-Means et Potts
 
-Clustering indépendant pour chaque souris et modèle, uniquement sur la concaténation des trois vues (`multi`). MiniBatchKMeans utilise K = [10, 20, 50] et tous les embeddings du crop, fond inclus. Chaque passage mélange les points puis les parcourt une fois par petits lots avec `partial_fit`, en conservant les mêmes centroïdes. `kmeans_batch` règle la taille des lots et `kmeans_iterations` le nombre de passages complets, fixé à 20 actuellement. Le dernier lot est fusionné avec le précédent s'il contient moins de K points. Une affectation finale donne les labels de tous les points. Centroïdes et labels initiaux sont sauvegardés. Les anciens résultats ajustés sur un sous-échantillon utilisent un cache distinct, et les embeddings existants restent réutilisables.
+Clustering indépendant pour chaque souris et modèle, uniquement sur la concaténation des trois vues (`multi`). MiniBatchKMeans utilise K = [10, 20, 50] et tous les embeddings retenus par le masque corporel. Chaque passage mélange les points puis les parcourt une fois par petits lots avec `partial_fit`, en conservant les mêmes centroïdes. `kmeans_batch` règle la taille des lots et `kmeans_iterations` le nombre de passages complets, fixé à 20 actuellement. Le dernier lot est fusionné avec le précédent s'il contient moins de K points. Une affectation finale donne les labels de tous les points. Centroïdes et labels initiaux sont sauvegardés. Les anciens résultats ajustés sur un sous-échantillon utilisent un cache distinct, et les embeddings existants restent réutilisables.
 
 Potts conserve les centroïdes et minimise approximativement par ICM rouge-noir l’énergie suivante.
 
@@ -49,9 +51,9 @@ Potts conserve les centroïdes et minimise approximativement par ICM rouge-noir 
 
 L’échelle s est la médiane des distances au centroïde le plus proche. Les λ par défaut sont [0, 0.1, 0.5, 1, 2]. Les six voisins sont ceux de la grille à 1,2 mm. Aucun lien ne traverse un point exclu. Il s’agit d’un minimum local, dépendant de l’initialisation. L’énergie par passe et les durées sont enregistrées.
 
-L’affichage présente deux lignes et trois plans, initialement au centre du crop. Six sliders déplacent indépendamment les points de coupe. L’opacité permet de voir le CT seul. Les couleurs restent fixes par identifiant de cluster, sans correspondance anatomique garantie entre souris ou méthodes. Les NIfTI sur la grille CT utilisent le plus proche voisin sur tout le crop.
+L’affichage présente deux lignes et trois plans, initialement au centre du crop. Six sliders déplacent indépendamment les points de coupe. L’opacité permet de voir le CT seul. Les couleurs restent fixes par identifiant de cluster, sans correspondance anatomique garantie entre souris ou méthodes. Les NIfTI sur la grille CT utilisent le plus proche voisin, puis leurs labels sont mis à zéro hors du masque corporel.
 
-Pour K-Means, l’affichage masque par défaut les composantes 3D à six voisins plus petites que `nombre de voxels du crop / K × display_min_cluster_fraction`. La fraction vaut 0,05, soit 1/20 de la taille moyenne d’un cluster. Avec le crop actuel et K=50, le seuil est 3000 voxels du CT (24 mm³). Chaque composante de chaque label est filtrée séparément, sans ouverture morphologique ni réaffectation des voxels masqués. La case « Filtrer K-Means » permet de voir les labels bruts. Le filtre reste propre à l’affichage, conserve les couleurs et ne modifie aucun résultat sauvegardé. Potts reste affiché brut. Le volume filtré est conservé en mémoire pour éviter de refaire le traitement à chaque mouvement de slider.
+Pour K-Means, l’affichage masque par défaut les composantes 3D à six voisins plus petites que `nombre de voxels portant un label / K × display_min_cluster_fraction`. La fraction vaut 0,05, soit 1/20 de la taille moyenne d’un cluster. Chaque composante de chaque label est filtrée séparément, sans ouverture morphologique ni réaffectation des voxels masqués. La case « Filtrer K-Means » permet de voir les labels bruts. Le filtre reste propre à l’affichage, conserve les couleurs et ne modifie aucun résultat sauvegardé. Potts reste affiché brut. Le volume filtré est conservé en mémoire pour éviter de refaire le traitement à chaque mouvement de slider.
 
 ## Analyse anatomique — Drift par organe
 
@@ -76,3 +78,7 @@ Lancer `python -m pytest -q` après installation de `requirements-dev.txt`. Les 
 L’[ancienne méthode AutoMICE et K-Means](archive/automice_anomaly_detection/README.md) reste archivée. Les données, poids, caches et rapports locaux sont exclus du versionnement.
 
 Le viewer démarre en mode Contours, avec des frontières colorées soulignées de noir sur le CT. Le mode Superposition ajoute le remplissage coloré, et CT seul masque les clusters pour comparer avec l’anatomie.
+
+Le preprocessing corporel possède une seule implémentation dans `src/preprocessing/body.py`. Ses paramètres sont `threshold`, `stationary_fraction`, `erosion_iterations` et `reconstruction_neighbors`. Les anciens benchmarks de preprocessing et leurs configurations ont été supprimés. Les PNG des étapes retenues pour les souris 15 et 23 sont dans `reports/preprocessing/`, avec le contrôle du crop commun sur les sept 25SSC. Les résultats des anciennes variantes ont été supprimés des rapports. Le rapport indépendant de comparaison des scanners reste dans `reports/domain_shift/`.
+
+Avec deux voisins requis, la reconstruction ne dépasse pas la boîte du germe érodé et peut encore tronquer du tissu. Le remplissage axial rétablit uniquement les trous fermés. Le contrôle visuel reste nécessaire avant extraction. Le changement de configuration crée un cache distinct pour les volumes, embeddings et clusters. Les résultats issus du précédent masque ne sont pas réutilisés pour cette préparation.

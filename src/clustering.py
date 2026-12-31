@@ -89,10 +89,11 @@ def fit_centers(x: np.ndarray, k: int, cfg: Benchmark) -> MiniBatchKMeans:
 
 
 def save_result(path: Path, labels: np.ndarray, xyz: np.ndarray,
-                image: nib.Nifti1Image, cfg: Benchmark) -> None:
-    """Écrit tous les clusters sur la grille CT du crop."""
+                image: nib.Nifti1Image, body: np.ndarray, cfg: Benchmark) -> None:
+    """Écrit les clusters sur le CT avec zéro hors du masque corporel."""
     grid = grid_labels(xyz, labels, image.shape, cfg.step)
     dense = dense_labels(grid, image.shape, cfg.step)
+    dense[~body] = 0
     temp = path.with_name(path.name.replace(".nii.gz", ".tmp.nii.gz"))
     nib.save(nib.Nifti1Image(dense, image.affine), temp)
     temp.replace(path)
@@ -105,6 +106,7 @@ def benchmark(cfg: Benchmark, potts: bool = False) -> None:
     for name in cfg.models:
         for mouse in mice:
             image = nib.load(cache / f"{mouse}.nii.gz")
+            body = np.asarray(nib.load(cache / f"{mouse}_body.nii.gz").dataobj) > 0
             with np.load(cfg.run / "features" / name / f"{mouse}.npz") as data:
                 xyz = data["xyz"]
                 neighbors = neighbor_indices(xyz, cfg.step) if potts else None
@@ -128,7 +130,7 @@ def benchmark(cfg: Benchmark, potts: bool = False) -> None:
                             centers, labels = saved["centers"], saved["labels"]
                         target = folder / "kmeans.nii.gz"
                         if not target.exists():
-                            save_result(target, labels, xyz, image, cfg)
+                            save_result(target, labels, xyz, image, body, cfg)
                         if not potts:
                             print(name, mouse, view, k, "K-Means prêt")
                             continue
@@ -144,7 +146,7 @@ def benchmark(cfg: Benchmark, potts: bool = False) -> None:
                             started = perf_counter()
                             result, energy = optimize_potts(unary, labels, neighbors, xyz, cfg.step,
                                                             weight, cfg.potts_iterations)
-                            save_result(folder / f"{stem}.nii.gz", result, xyz, image, cfg)
+                            save_result(folder / f"{stem}.nii.gz", result, xyz, image, body, cfg)
                             stamp.write_text(json.dumps({"lambda": weight, "unary_scale": scale,
                                                         "energy": energy, "seconds": perf_counter()-started}))
                             print(name, mouse, view, k, weight, energy[-1])

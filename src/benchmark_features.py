@@ -45,7 +45,9 @@ def extract_pair(cache: Path, cfg: Benchmark) -> None:
                 model = load_dino(cfg) if name == "dinov3" else ResNetFeatures().eval().requires_grad_(False).cuda()
             image = nib.load(cache / f"{mouse}.nii.gz")
             volume = image.get_fdata(dtype=np.float32)
-            xyz = volume_grid(image.shape, cfg.step)
+            body = np.asarray(nib.load(cache / f"{mouse}_body.nii.gz").dataobj) > 0
+            xyz = volume_grid(image.shape, cfg.step, body)
+            volume[~body] = -1000  # Le support ne doit pas influencer les coupes d'entrée.
             torch.cuda.synchronize()
             torch.cuda.reset_peak_memory_stats()
             started = perf_counter()
