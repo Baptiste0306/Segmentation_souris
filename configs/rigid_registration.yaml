@@ -1,0 +1,14 @@
+input_dir: /content/drive/MyDrive/Segmentation_souris/Data/nifti
+output: /content/drive/MyDrive/Segmentation_souris/rigid_registration
+reference: 25SSC15
+scans:
+  25SSC15: 25SSC15/25SSC15_ct.nii.gz
+  25SSC21: 25SSC21/25SSC21_ct.nii.gz
+  25SSC23: 25SSC23/25SSC23_ct.nii.gz
+  23S1: 23S1/20231106_FDG/23S1_20231106_FDG_ct.nii.gz
+  23S3: 23S3/20231106_FDG/23S3_20231106_FDG_ct.nii.gz
+weights: {lung: 1, bladder: 1}
+spacing_mm: 0.2
+# Pas successifs de recherche [translation en mm, rotation en degrés].
+steps: [[2, 8], [1, 4], [0.4, 2], [0.2, 1], [0.1, 0.5]]
+max_sweeps: 8

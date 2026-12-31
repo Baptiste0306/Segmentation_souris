@@ -2,7 +2,19 @@
 
 Le [notebook Colab](notebooks/segmentation_benchmark.ipynb) compare ResNet18 et DINOv3 gelés sur deux souris. Toute la logique se trouve dans `src/`.
 
-## Exécution
+## Recalage rigide des cinq souris
+
+Le [notebook de recalage](notebooks/rigid_registration.ipynb) fonctionne indépendamment du benchmark des embeddings. Dans Colab GPU, utiliser une version du dépôt contenant ces fichiers. Vérifier les chemins dans [rigid_registration.yaml](configs/rigid_registration.yaml), lancer les étapes 1–3 et contrôler les sept organes AutoMICE. La référence est **25SSC15**. Les quatre mobiles sont 25SSC21, 25SSC23, 23S1 et 23S3 (CT des acquisitions FDG pour les deux dernières).
+
+Les étapes 4–7 ajustent une transformation par souris, affichent les Dice et ouvrent la comparaison interactive. Modifier `weights` puis reprendre en 4 pour changer les poids. Après redémarrage, relancer 1, 2 et 4–7. Sur Drive, `automice/` conserve les masques natifs par CT et configuration du modèle. Les JSON de `transforms/` contiennent les paramètres, la matrice 4×4 mobile → référence en coordonnées RAS (mm) et les scores. Changer les poids réutilise les segmentations. Une modification de la cohorte nécessite de reprendre en 1.
+
+Les masques sont placés au plus proche voisin sur la grille RAS de référence à 0,2 mm. Le Dice initial utilise les coordonnées physiques NIfTI sans ajustement anatomique. La recherche démarre avec la meilleure des deux positions, identité ou alignement des barycentres pondérés des organes. Elle teste successivement les deux sens de chaque translation et rotation, par pas décroissants. Les rotations XYZ sont appliquées autour du barycentre mobile avant translation. Seuls les masques interviennent, sans changement d’échelle ni déformation.
+
+Le score est la moyenne des Dice binaires pondérée par `weights` (poumons et vessie à parts égales par défaut). Le déplacement conserve dans le dénominateur les voxels sortis du champ. Un organe requis absent bloque le recalage. Un organe de contrôle absent est indiqué N/D et exclu de la moyenne de contrôle. Le cœur, le foie, les reins, l’intestin et la rate permettent d’évaluer la généralisation anatomique. Les Dice dépendent des erreurs d’AutoMICE, de la posture et du remplissage de la vessie. La recherche locale ne garantit pas l’optimum global.
+
+Les coupes axiale, sagittale et coronale sont synchronisées avant et après. Le mode rouge/vert montre les deux CT avec la même fenêtre. Le jaune indique des intensités similaires et élevées. Le mode contours superpose les organes choisis au CT fixe. Le curseur d’opacité agit en mode fusion. Le centrage utilise le barycentre de l’organe fixe.
+
+## Exécution du benchmark des embeddings
 
 Utiliser un GPU Colab et rendre cette version du dépôt accessible au clone. Les dépendances sont dans [requirements.txt](requirements.txt), compatibles Python 3.13. Pour DINOv3, obtenir l’accès aux [poids ViT-S/16](https://huggingface.co/facebook/dinov3-vits16-pretrain-lvd1689m) et autoriser le secret Colab `HF_TOKEN`.
 
