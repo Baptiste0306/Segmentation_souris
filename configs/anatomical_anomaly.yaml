@@ -1,0 +1,6 @@
+﻿# Pas en voxels du CT de référence (5 × 0,2 mm).
+step: 5
+pooling_mm: [0, 2, 4]
+search_mm: [0, 1, 3, 5, global]
+batch_points: 512
+threshold: 0.1
