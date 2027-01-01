@@ -21,6 +21,7 @@ from src.rigid import project
 
 class Anomaly(Settings):
     step: PositiveInt
+    margin_mm: float = Field(default=0, ge=0, allow_inf_nan=False)
     pooling_mm: list[Literal[0, 2, 4]] = Field(min_length=1)
     search_mm: list[Literal[0, 1, 3, 5, "global"]] = Field(min_length=1)
     batch_points: PositiveInt
@@ -38,7 +39,17 @@ def setup_anomaly(cfg: Registration, results: dict, path: str = "configs/anatomi
     key = cache_key("anatomy-v1", cfg.reference, sources, matrices, cfg.spacing_mm,
                     benchmark.spacing_mm, benchmark.body_mask.model_dump(), benchmark.window,
                     benchmark.revision, settings["step"], max(settings["pooling_mm"]))
+    if settings.get("margin_mm", 0):
+        key = cache_key(key, float(settings["margin_mm"]))
     return Anomaly(**settings, root=cfg.output / "anomalies" / key, benchmark=benchmark)
+
+
+def detection_mask(strict: np.ndarray, spacing_mm: float, margin_mm: float) -> np.ndarray:
+    """Étend le corps en 3D selon la distance euclidienne au masque strict."""
+    if margin_mm == 0:
+        return strict
+    distance = ndi.distance_transform_edt(~strict, sampling=spacing_mm)
+    return distance <= margin_mm + 1e-6
 
 
 def save_arrays(path: Path, **arrays: object) -> None:
@@ -61,7 +72,8 @@ def prepare_anatomy(cfg: Registration, results: dict, study: Anomaly) -> None:
         matrix = np.eye(4) if mouse == cfg.reference else np.array(results[mouse]["matrix"])
         image = resample_ct(cfg.ct(mouse), b.spacing_mm)
         body = body_mask(image.get_fdata(dtype=np.float32), b.body_mask)
-        inside = project(body, image.affine, grid, matrix)
+        expanded = detection_mask(body, b.spacing_mm, study.margin_mm)
+        inside = project(expanded, image.affine, grid, matrix)
         del image, body
         ct = on_grid(cfg.ct(mouse), grid, matrix, ct=True)
         folder.mkdir(parents=True, exist_ok=True)
